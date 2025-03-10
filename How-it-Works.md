@@ -161,7 +161,7 @@ def clipping_dist(array, tresh, val=0.01, greater_than=True):
   <summary><b>Show more</b></summary>
 
 ### Description
-Clips a **W1-W2 color distribution** to a specified threshold by iteratively shifting the values. This function ensures that the mean of each distribution does not exceed (or fall below) the given threshold.
+[Clips (not truncates)](https://www.johndcook.com/blog/2020/04/21/truncated-vs-clipped/) a **W1-W2 color distribution** to a specified threshold by iteratively shifting the values. This function ensures that the mean of each distribution does not exceed (or fall below) the given threshold.
 
 ### Parameters
 - **`array`** (*numpy.ndarray*)  
@@ -287,7 +287,7 @@ def w2w3_to_morph(color, mc=False, n=mc_size):
   <summary><b>Show more</b></summary>
 
 ### Description
-Converts the **WISE color (W2-W3)** to the **Hubble type (T-value)** morphological classification of a galaxy. The function optionally allows using a Monte Carlo approach for uncertainty propagation.
+Converts the **WISE color (W2-W3)** to the **Hubble type (T-value)** morphological classification of a galaxy using a [logit fit](https://en.wikipedia.org/wiki/Logit). The function optionally allows using a Monte Carlo approach for uncertainty propagation.
 
 ### Parameters
 - **`color`** (*numpy.ndarray*)  
@@ -305,5 +305,41 @@ Converts the **WISE color (W2-W3)** to the **Hubble type (T-value)** morphologic
 
 </details>
 
+## `wise_to_logsm`
+
+```python
+def wise_to_logsm(w1abs, w1w2, resolved=False):
+    w1_abs_sun = 3.26                   #from Willmer (2018) https://iopscience.iop.org/article/10.3847/1538-4365/aabfdf
+
+    log_sm_lw1 = -1.96*w1w2 - 0.03
+    if resolved:
+        log_sm_lw1 = -2.54*w1w2 - 0.17
+    log_lw1 = -0.4*(w1abs-w1_abs_sun)   #from Cluver et al. (2014) https://iopscience.iop.org/article/10.1088/0004-637X/782/2/90
+    log_sm = log_sm_lw1 + log_lw1
+    
+    return log_sm
+```
+
+<details>
+  <summary><b>Show more</b></summary>
+
+### Description
+Converts **WISE magnitudes** and **W1-W2 color** into the **logarithmic stellar mass** (`log_M_*`) of an extragalactic object. The function includes an option to account for resolved sources (e.g., WXSC) that use different slopes and intercepts.
+
+### Parameters
+- **`w1abs`** (*numpy.ndarray*)  
+  An array of **W1 absolute magnitudes**.
+
+- **`w1w2`** (*numpy.ndarray*)  
+  An array of **W1-W2 colors**.
+
+- **`resolved`** (*bool*, optional)  
+  If `True`, the function uses different slopes and intercepts, accounting for the case where the WISE magnitudes and colors come from a resolved source (like WXSC). Default is `False`.
+
+### Returns
+- **`log_sm`** (*numpy.ndarray*)  
+  An array of the **logarithmic stellar mass** (`log_M_*`) corresponding to the input W1 magnitudes and W1-W2 colors.
+
+</details>
 
 
