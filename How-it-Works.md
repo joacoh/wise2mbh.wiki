@@ -324,7 +324,7 @@ def wise_to_logsm(w1abs, w1w2, resolved=False):
   <summary><b>Show more</b></summary>
 
 ### Description
-Converts **WISE magnitudes** and **W1-W2 color** into the **logarithmic stellar mass** (`log_M_*`) of an extragalactic object. The function includes an option to account for resolved sources (e.g., WXSC) that use different slopes and intercepts.
+Converts **WISE magnitudes** and **W1-W2 color** into the **logarithmic stellar mass** (`log_M_*`) of an extragalactic object based on the empirical relation from **Cluver et al. (2014)**. The function includes an option to account for resolved sources (e.g., WXSC) that use different slopes and intercepts.
 
 ### Parameters
 - **`w1abs`** (*numpy.ndarray*)  
@@ -339,6 +339,277 @@ Converts **WISE magnitudes** and **W1-W2 color** into the **logarithmic stellar 
 ### Returns
 - **`log_sm`** (*numpy.ndarray*)  
   An array of the **logarithmic stellar mass** (`log_M_*`) corresponding to the input W1 magnitudes and W1-W2 colors.
+
+</details>
+
+## `morph_to_bulge_ratio`
+
+```python
+def morph_to_bulge_ratio(t_value):
+    values = [0.35777546, 7.72843881, 0.09658478, 0.05159308]
+    b_ratio =  values[3] + values[0]*(values[1]**(-values[2]*t_value))
+    b_ratio[b_ratio>1] = 1
+
+    return b_ratio
+```
+
+<details>
+  <summary><b>Show more</b></summary>
+
+### Description
+Converts the **morphological classification (T-Type)** of a galaxy to its **Bulge-to-Total (B/T) ratio** based on the Hubble sequence using an [exponential decay fit](https://en.wikipedia.org/wiki/Exponential_decay).
+
+### Parameters
+- **`t_value`** (*numpy.ndarray*)  
+  An array of **morphological classifications** (T-type) of galaxies, where T-type represents the Hubble sequence of the galaxy.
+
+### Returns
+- **`b_ratio`** (*numpy.ndarray*)  
+  An array of corresponding **Bulge-to-Total (B/T) ratios** for the input morphological classifications. Values above `1` are capped at `1`.
+
+</details>
+
+## `bulge_to_mbh`
+
+```python
+def bulge_to_mbh(bulgemass, mc=False, n=mc_size):
+    mbh = 1.24*(bulgemass - 11) +8.8
+
+    if mc:
+        param1 = param_montecarlo(1.24,0.08, n=n)
+        param2 = param_montecarlo(8.8,0.09, n=n)
+        sct = param_montecarlo(0,0.68, n=n)
+
+        mbh = param1*(bulgemass - 11) + param2 + sct
+    return mbh
+```
+
+<details>
+  <summary><b>Show more</b></summary>
+
+### Description
+Converts **bulge mass** to **black hole mass** (MBH) based on the empirical relation from **Schutte et al. (2019)**. The function also supports using a Monte Carlo approach for uncertainty propagation.
+
+### Parameters
+- **`bulgemass`** (*numpy.ndarray*)  
+  An array of **bulge masses** (in solar masses).
+
+- **`mc`** (*bool*, optional)  
+  If `True`, the function uses a Monte Carlo approach to propagate uncertainty in the parameters. Default is `False`.
+
+- **`n`** (*int*, optional)  
+  The number of Monte Carlo samples. Default is `mc_size` (1000).
+
+### Returns
+- **`mbh`** (*numpy.ndarray*)  
+  An array of **black hole masses** (MBH) corresponding to the input bulge masses. If `mc` is `True`, the returned values will include propagated uncertainties.
+
+</details>
+
+## `comp_mbh`
+
+```python
+def comp_mbh(mbh):
+    params = [-0.10378699,  0.98153064]
+    comp_par = params[0]*mbh + params[1]   #derived in notebook for the defined control sample
+    new_mbh = mbh + comp_par
+
+    return new_mbh
+```
+
+<details>
+  <summary><b>Show more</b></summary>
+
+### Description
+Applies a **compensation factor** (C_f) to **black hole masses** (MBH) to compute the compensated MBH values.
+
+### Parameters
+- **`mbh`** (*numpy.ndarray*)  
+  An array of **black hole masses** (MBH) that will be compensated.
+
+### Returns
+- **`new_mbh`** (*numpy.ndarray*)  
+  An array of **compensated black hole masses** (MBH) after applying the compensation factor.
+
+</details>
+
+## `get_correction_factor`
+
+```python
+def get_correction_factor(lookup_table, redshift, correction_factor='W2-W3'):
+    if isinstance(redshift, (float,int,np.float64,np.float32)):
+        if redshift < lookup_table['z'].min() or redshift > lookup_table['z'].max():
+            nearest_values = lookup_table.iloc[np.abs(lookup_table['z'] - redshift).argsort()[:2]]
+            return np.interp(redshift, nearest_values['z'], nearest_values[correction_factor])
+        else:
+            return np.interp(redshift, lookup_table['z'], lookup_table[correction_factor])
+    else:
+        to_return = []
+        for redshift in redshift:
+            if redshift < lookup_table['z'].min() or redshift > lookup_table['z'].max():
+                nearest_values = lookup_table.iloc[np.abs(lookup_table['z'] - redshift).argsort()[:2]]
+                a = np.interp(redshift, nearest_values['z'], nearest_values[correction_factor])
+            else:
+                a = np.interp(redshift, lookup_table['z'], lookup_table[correction_factor])
+            to_return.append(a)
+        return to_return
+```
+
+<details>
+  <summary><b>Show more</b></summary>
+
+### Description
+Calculates the **K-correction** for WISE colors based on a lookup table and redshift. The function [interpolates](https://en.wikipedia.org/wiki/Interpolation) the correction factor for the given redshift and color.
+
+### Parameters
+- **`lookup_table`** (*pandas.DataFrame*)  
+  The K-correction table to use, typically containing redshift (`z`) and color correction factors.
+
+- **`redshift`** (*float, int, or numpy.ndarray*)  
+  An array-like object or scalar value of **redshifts** for which to calculate the K-correction.
+
+- **`correction_factor`** (*str*, optional)  
+  The **color** for which to calculate the correction factor. Default is `'W2-W3'`. Other options can be used depending on the lookup table.
+
+### Returns
+- **`to_return`** (*float or numpy.ndarray*)  
+  The K-correction factors for the selected color, either as a single value or an array of values for multiple redshifts.
+
+</details>
+
+## `w1w2_treshold_qso`
+
+```python
+def w1w2_treshold_qso(w2w3):
+    w1w2_tresh = (0.05*w2w3)+0.38
+    return w1w2_tresh
+```
+
+<details>
+  <summary><b>Show more</b></summary>
+
+### Description
+Calculates the **W1-W2 color threshold** in the boxy region based on the observed **W2-W3 color**. This threshold can be used to test the location of sources in color space.
+
+### Parameters
+- **`w2w3`** (*numpy.ndarray*)  
+  An array of **observed W2-W3 colors** for a set of sources to test.
+
+### Returns
+- **`w1w2_tresh`** (*numpy.ndarray*)  
+  The calculated **W1-W2 color threshold** for the boxy region.
+
+</details>
+
+## `w3_to_SFR`
+
+```python
+def w3_to_SFR(w3,w2w3,z,ulirgs=False,mc=False,n=mc_size):
+    f_v0 = 29.045                       #zero magnitude flux density fora assumed constant power-law (https://wise2.ipac.caltech.edu/docs/release/allsky/expsup/sec4_4h.html)
+    sun_ergs = np.log10(3.839e33)       #from Jarret+13 in ergs/s (https://iopscience.iop.org/article/10.1088/0004-6256/145/1/6)
+    flux_dens = f_v0*(10**(- w3/2.5))   #Eq. 1 from same documentation as above, in Jansky (10-26 W m-2 Hz-1)
+
+    consts = [0.02172314, 2.09222101, 0.91801391]
+    fc = consts[0] * ((w2w3-consts[1])**2) + consts[2]  #get correction factor based on W2-W3 obs color from Wright+10 (https://iopscience.iop.org/article/10.1088/0004-6256/140/6/1868/pdf)
+    flux_dens_corr = flux_dens/fc                       #flux corrected by color
+
+    hz_W3 = 3e8/1.2e-5                  #12 micrometers to Hz (for vLv)
+
+    dist_in_mpc = cosmo.luminosity_distance(z).value
+    dist_in_m = dist_in_mpc*3.085e22    # to meters
+
+    flux_watts = flux_dens_corr*10e-26          # in W m-2 Hz-1
+    lum_nu = 4*np.pi*flux_watts*(dist_in_m**2)  # in W Hz-1
+    nu_lum_nu = hz_W3*lum_nu                    # in W
+
+    nu_lum_nu_ergs = nu_lum_nu*1e6              # W to ergs/s
+    log_nu_lum = np.log10(nu_lum_nu_ergs)       # to log scales
+    log_nu_lum_lsun = log_nu_lum - sun_ergs     # divided by solar luminosity
+
+    wise_sfr = 0.889*log_nu_lum_lsun - 7.76     # from Cluver+17 (https://iopscience.iop.org/article/10.3847/1538-4357/aa92c7/pdf)
+
+    if ulirgs:
+        wise_sfr = 1.43*log_nu_lum_lsun - 13.17 # from Cluver+17 but for AGN/ULIRGS (https://iopscience.iop.org/article/10.3847/1538-4357/aa92c7/pdf)
+
+    if mc & (not ulirgs):
+        param1 = param_montecarlo(0.889,0.018,n=n)
+        param2 = param_montecarlo(-7.76,0.15,n=n)
+        scatter = param_montecarlo(0,0.15,n=n)
+
+        wise_sfr = param1*log_nu_lum_lsun + param2 + scatter
+    
+    if mc & ulirgs:
+        param1 = param_montecarlo(0.889,0.018,n=n)
+        param2 = param_montecarlo(-7.76,0.15,n=n)
+        scatter = param_montecarlo(0,0.15,n=n)
+
+        wise_sfr = param1*log_nu_lum_lsun + param2 + scatter
+
+        ids = np.where(log_nu_lum_lsun.mean(axis=1)>=10)[0]
+
+        param1 = param_montecarlo(1.43,0.161,n=n)
+        param2 = param_montecarlo(-13.17,1.66,n=n)
+        scatter = param_montecarlo(0,0.22,n=n)
+
+        wise_sfr_ulirgs = param1*log_nu_lum_lsun[ids] + param2 + scatter
+
+        wise_sfr[ids] = wise_sfr_ulirgs
+
+    return wise_sfr
+```
+
+<details>
+  <summary><b>Show more</b></summary>
+
+### Description
+Calculates the **logarithmic Star Formation Rate (SFR)** from the **W3 magnitude** using the relation from **Cluver et al. (2017)**. It can also apply a Monte Carlo approach for error propagation and is adjustable for **ULIRGs** (Ultra-Luminous InfraRed Galaxies).
+
+### Parameters
+- **`w3`** (*float or numpy.ndarray*)  
+  The **W3 magnitude** in magnitudes.
+  
+- **`w2w3`** (*float or numpy.ndarray*)  
+  The **observed W2-W3 color**.
+
+- **`z`** (*float*)  
+  The **redshift** of the object.
+
+- **`ulirgs`** (*bool*, optional)  
+  Boolean flag to use the ULIRG adjustment in Cluver et al. (2017), default is `False`.
+
+- **`mc`** (*bool*, optional)  
+  Boolean flag to apply **Monte Carlo error propagation**, default is `False`.
+
+- **`n`** (*int*, optional)  
+  The **size of the Monte Carlo array** used, default is `mc_size`.
+
+### Returns
+- **`wise_sfr`** (*float or numpy.ndarray*)  
+  The calculated **log Star Formation Rate (SFR)** in **M_Sun/yr**.
+
+</details>
+
+## `agn_fraction`
+
+```python
+def agn_fraction(w1w2):
+    agn_frac = 0.12 - 0.26 * np.log10(w1w2)
+    return agn_frac
+```
+
+<details>
+  <summary><b>Show more</b></summary>
+
+### Description
+Calculates the **AGN fraction** to avoid contamination in the stellar mass estimation, based on the observed **W1-W2 color**. The relation is from **Hernandez-Yevenes et al. (2025)**.
+
+### Parameters
+- **`w1w2`** (*float or numpy.ndarray*)  
+  The **observed W1-W2 color**.
+
+### Returns
+- **`agn_frac`** (*float or numpy.ndarray*)  
+  The **fraction of the total stellar mass** to consider for AGN-contaminated sources.
 
 </details>
 
