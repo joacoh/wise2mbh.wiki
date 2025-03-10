@@ -10,7 +10,15 @@
 
 This project started as a simple approach to a scaling relation, using famous Python packages as `numpy`, `scipy`, `astropy`, `pandas` and `astroquery`, which already handle all the classes/objects needed, so there was no need to create new classes/objects. WISE2MBH pipeline works thanks to its package, and its package is composed of `wise2mbh.wise2mbh`, `wise2mbh.query` and `wise2mbh.kcorrections`. The first is the main package, including all necesary functions for the pipeline. The second include some functions needed to create samples in the right format to use the pipeline, for more info, please go to the tutorials. The third cannot be used by the user directly, and only through `wise2mbh.wise2mbh`, wich uses it to load k-correction tables into memory.
 
-### wise2mbh.wise2mbh functions
+This sections contains the following contents:
+
+1. <a href="#main">wise2mbh functions</a>
+1. <a href="#query">wise2mbh.query functions</a>
+1. <a href="#kcor">wise2mbh.kcorrections functions</a>
+
+<a name='main'/>
+
+### wise2mbh functions
 
 ---
 
@@ -613,4 +621,16 @@ Calculates the **AGN fraction** to avoid contamination in the stellar mass estim
 
 </details>
 
+<a name='query'/>
 
+### wise2mbh.query functions
+
+---
+
+<a name='kcor'/>
+
+### wise2mbh.kcorrections functions
+
+## Public Pipeline
+
+## Internal Pipeline
