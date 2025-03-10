@@ -59,17 +59,30 @@ Retrieves the K-correction look-up table from **Jarrett+2023** for a set of WISE
 ### Returns
 - **`table`** (*pandas.DataFrame*)  
   A lookup table for K-corrections based on the selected morphological type.
+</details>
 
-### Example Usage
-```python
-import wise2mbh
+## `param_montecarlo`
 
-# Get K-correction table for elliptical galaxies (default)
-table_E = wise2mbh.kcorr_table()
+<details>
+  <summary><b>Show more</b></summary>
 
-# Get K-correction table for spiral galaxies
-table_S = wise2mbh.kcorr_table(morphtype='S')
+### Description
+Generates a Monte Carlo sample of a parameter using a normal distribution. This is useful for error propagation or applying scatter to a given parameter.
 
-# Get K-correction table for late-type galaxies
-table_L = wise2mbh.kcorr_table(morphtype='L')
+### Parameters
+- **`nominal`** (*float*, optional)  
+  The central value of the parameter. If modeling scatter, set this to `0`. Default is `0`.  
+
+- **`std`** (*float*, optional)  
+  The standard deviation of the parameter. If modeling scatter, this represents the scatter itself. Default is `1`.  
+
+- **`n`** (*int*, optional)  
+  The size of the random distribution. Default is `mc_size` (1000).  
+
+### Returns
+- **`param`** (*numpy.ndarray*)  
+  A normal random distribution of size `n`, centered at `nominal` with a standard deviation of `std`.  
+
+</details>
+
 
