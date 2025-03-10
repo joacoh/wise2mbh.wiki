@@ -43,6 +43,16 @@ The package relies on several external libraries and internal functions to perfo
 
 ## `kcorr_table`
 
+```python
+def kcorr_table(morphtype='E'):
+    table = ekcorr
+    if morphtype=='S':
+        table = skcorr
+    elif morphtype=='L':
+        table = lkcorr
+    return table
+```
+
 <details>
   <summary><b>Show more</b></summary>
 
@@ -62,6 +72,12 @@ Retrieves the K-correction look-up table from **Jarrett+2023** for a set of WISE
 </details>
 
 ## `param_montecarlo`
+
+```python
+def param_montecarlo(nominal=0, std=1, n=mc_size):
+    param = nominal + std*rng.standard_normal(n)
+    return param
+```
 
 <details>
   <summary><b>Show more</b></summary>
@@ -84,5 +100,210 @@ Generates a Monte Carlo sample of a parameter using a normal distribution. This 
   A normal random distribution of size `n`, centered at `nominal` with a standard deviation of `std`.  
 
 </details>
+
+## `array_montecarlo`
+
+```python
+def array_montecarlo(nominal, std, n=mc_size):
+    to_append = []
+    for i,j in zip(nominal,std):
+        true_hist = i + j*rng.standard_normal(n)
+        to_append.append(true_hist.tolist())
+
+    array_mc = np.array(to_append)
+    return array_mc
+```
+
+<details>
+  <summary><b>Show more</b></summary>
+
+### Description
+Generates a Monte Carlo simulation for an **array of quantities**, where each quantity is represented by a normal distribution with a specified mean and standard deviation. This is useful for uncertainty propagation across multiple parameters.
+
+### Parameters
+- **`nominal`** (*numpy.ndarray*)  
+  An array of mean values for the quantities.  
+
+- **`std`** (*numpy.ndarray*)  
+  An array of standard deviations (errors) corresponding to each quantity.  
+
+- **`n`** (*int*, optional)  
+  The number of Monte Carlo samples per quantity. Default is `mc_size` (1000).  
+
+### Returns
+- **`array_mc`** (*numpy.ndarray*)  
+  A **MxN** array where:  
+  - Each **row** corresponds to a different quantity.  
+  - Each **column** represents one Monte Carlo sample.  
+  - Values are drawn from a normal distribution with the specified `nominal` (mean) and `std` (standard deviation).  
+
+</details>
+
+## `clipping_dist`
+
+```python
+def clipping_dist(array, tresh, val=0.01, greater_than=True):
+    mean = np.mean(array, axis=1)
+    new_array = np.copy(array)
+    for i, m in zip(np.arange(np.shape(array)[0]), mean):
+        if greater_than:
+            while m > tresh:
+                new_array[i,:] -= val
+                m = np.mean(new_array[i,:])
+        else:
+            while m < tresh:
+                new_array[i,:] += val
+                m = np.mean(new_array[i,:])
+    return new_array
+```
+
+<details>
+  <summary><b>Show more</b></summary>
+
+### Description
+Clips a **W1-W2 color distribution** to a specified threshold by iteratively shifting the values. This function ensures that the mean of each distribution does not exceed (or fall below) the given threshold.
+
+### Parameters
+- **`array`** (*numpy.ndarray*)  
+  The W1-W2 color distribution to be clipped.  
+
+- **`tresh`** (*float*)  
+  The limit value for clipping.  
+
+- **`val`** (*float*, optional)  
+  The step size used for shifting values in the distribution. Default is `0.01`.  
+
+- **`greater_than`** (*bool*, optional)  
+  Defines the clipping direction:  
+  - `True` (default): Ensures the mean does not exceed `tresh`.  
+  - `False`: Ensures the mean does not fall below `tresh`.  
+
+### Returns
+- **`new_array`** (*numpy.ndarray*)  
+  The modified W1-W2 color distribution, clipped to the specified threshold.  
+
+</details>
+
+## `distance_modulus_z`
+
+```python
+def distance_modulus_z(z):
+    if z.size==0:
+        return np.array([])  # Return an empty array if z is empty
+    lum_dist = cosmo.luminosity_distance(z).value
+    mu = 5 * np.log10(lum_dist * 1e6) - 5
+    return mu
+```
+
+<details>
+  <summary><b>Show more</b></summary>
+
+### Description
+Calculates the **distance modulus** (µ) for a given redshift (z) based on the **luminosity distance** from the **Planck18 cosmology** model.
+
+### Parameters
+- **`z`** (*numpy.ndarray*)  
+  An array of redshift values.
+
+### Returns
+- **`mu`** (*numpy.ndarray*)  
+  An array of corresponding distance moduli for the input redshifts.
+
+</details>
+
+## `lumdist_z`
+
+```python
+def lumdist_z(z):
+    if z.size==0:
+        return np.array([])  # Return an empty array if z is empty
+    lum_dist = cosmo.luminosity_distance(z).value
+    return lum_dist
+```
+
+<details>
+  <summary><b>Show more</b></summary>
+
+### Description
+Calculates the **luminosity distance** for a given redshift using the **Planck18 cosmology** model.
+
+### Parameters
+- **`z`** (*numpy.ndarray*)  
+  An array of redshift values.
+
+### Returns
+- **`lum_dist`** (*numpy.ndarray*)  
+  An array of corresponding luminosity distances for the input redshifts.
+
+</details>
+
+## `distance_modulus_dist`
+
+```python
+def distance_modulus_dist(dist):
+    if dist.size==0:
+        return np.array([])  # Return an empty array if z is empty
+    mu = 5*np.log10(dist*1e6)-5
+    return mu
+```
+
+<details>
+  <summary><b>Show more</b></summary>
+
+### Description
+Calculates the **distance modulus** (µ) for a given distance in megaparsecs (Mpc).
+
+### Parameters
+- **`dist`** (*numpy.ndarray*)  
+  An array of distances in Mpc.
+
+### Returns
+- **`mu`** (*numpy.ndarray*)  
+  An array of corresponding distance moduli for the input distances.
+
+</details>
+
+## `w2w3_to_morph`
+
+```python
+def w2w3_to_morph(color, mc=False, n=mc_size):
+    if type(color) is list:
+        color = np.array(color)
+
+    params = [0.745953333333333, 2.7095333333333333, 1.20656567, 1.36157769]
+    color_desp_norm = (color-params[0])/params[1]
+    t_value = params[2]*logit(color_desp_norm)+params[3]
+    if mc:
+        params_mc = [1.20656567, 1.36157769]
+        t_value = param_montecarlo(params_mc[0],0.01,n=n)*logit(color_desp_norm)+param_montecarlo(params_mc[1],0.02,n=n)
+
+    t_value = np.where((t_value<-5) | (color_desp_norm<=0), -5, t_value)
+    t_value = np.where((t_value>8) | (color_desp_norm>=1), 8, t_value)
+
+    return t_value
+```
+
+<details>
+  <summary><b>Show more</b></summary>
+
+### Description
+Converts the **WISE color (W2-W3)** to the **Hubble type (T-value)** morphological classification of a galaxy. The function optionally allows using a Monte Carlo approach for uncertainty propagation.
+
+### Parameters
+- **`color`** (*numpy.ndarray*)  
+  The W2-W3 color from the WISE bands, representing the galaxy's color.
+
+- **`mc`** (*bool*, optional)  
+  If `True`, the function uses a Monte Carlo approach to propagate uncertainty. Default is `False`.
+
+- **`n`** (*int*, optional)  
+  The number of Monte Carlo samples. Default is `mc_size` (1000).
+
+### Returns
+- **`t_value`** (*numpy.ndarray*)  
+  The Hubble type (T-value) corresponding to the morphological class of the galaxy, derived from the color.
+
+</details>
+
 
 
