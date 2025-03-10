@@ -12,6 +12,8 @@ This project started as a simple approach to a scaling relation, using famous Py
 
 ### wise2mbh.wise2mbh functions
 
+---
+
 #### Preamble
 
 ```python
@@ -37,4 +39,37 @@ The package relies on several external libraries and internal functions to perfo
 
 - **`mc_size = 1000`**: Specifies the default number of Monte Carlo iterations for uncertainty estimation.
 
----
+#### Functions
+
+## `kcorr_table`
+
+<details>
+  <summary><b>Show more</b></summary>
+
+### Description
+Retrieves the K-correction look-up table from **Jarrett+2023** for a set of WISE colors (`W1`, `W1W2`, `W1W3`, `W3W4`, `W2W3`). The function allows selecting different morphological types.
+
+### Parameters
+- **`morphtype`** (*str*, optional)  
+  The morphological type of the table to use. Supported values:  
+  - `'E'` (default): Elliptical galaxies  
+  - `'S'`: Spiral galaxies  
+  - `'L'`: Late-type galaxies  
+
+### Returns
+- **`table`** (*pandas.DataFrame*)  
+  A lookup table for K-corrections based on the selected morphological type.
+
+### Example Usage
+```python
+import wise2mbh
+
+# Get K-correction table for elliptical galaxies (default)
+table_E = wise2mbh.kcorr_table()
+
+# Get K-correction table for spiral galaxies
+table_S = wise2mbh.kcorr_table(morphtype='S')
+
+# Get K-correction table for late-type galaxies
+table_L = wise2mbh.kcorr_table(morphtype='L')
+
