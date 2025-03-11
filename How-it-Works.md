@@ -8,9 +8,15 @@
 
 ## Package and Functions
 
-This project started as a simple approach to a scaling relation, using famous Python packages as `numpy`, `scipy`, `astropy`, `pandas` and `astroquery`, which already handle all the classes/objects needed, so there was no need to create new classes/objects. WISE2MBH pipeline works thanks to its package, and its package is composed of `wise2mbh.wise2mbh`, `wise2mbh.query` and `wise2mbh.kcorrections`. The first is the main package, including all necesary functions for the pipeline. The second include some functions needed to create samples in the right format to use the pipeline, for more info, please go to the tutorials. The third cannot be used by the user directly, and only through `wise2mbh.wise2mbh`, wich uses it to load k-correction tables into memory.
+This project began as a simple approach to a scaling relation, utilizing well-known Python packages such as `numpy`, `scipy`, `astropy`, `pandas`, and `astroquery`. These dependencies already handle all the necessary classes and objects, removing the need to create new ones. The project quickly evolved into a more comprehensive pipeline that not only estimates black hole masses (MBH) but also provides other properties of interest for a sample of extragalactic objects, such as total stellar mass and star formation rate. This makes the WISE2MBH pipeline more versatile than just an MBH estimator.
 
-This sections contains the following contents:
+The **WISE2MBH** pipeline works through its package, which is composed of three main modules:  
+
+- **`wise2mbh`** – The core module containing all the necessary functions for the pipeline.
+- **`wise2mbh.query`** – Includes helper functions for creating samples in the correct format to use with the pipeline. For more details, refer to the tutorials.
+- **`wise2mbh.kcorrections`** – A background module used to load K-correction tables into memory. It is not directly accessible to the user but is utilized through `wise2mbh`.
+
+This section contains the following content:
 
 1. <a href="#main">wise2mbh functions</a>
 1. <a href="#query">wise2mbh.query functions</a>
@@ -37,7 +43,7 @@ mc_size = 1000
 
 #### Dependencies
 
-The following libraries are required for this package:
+The following dependencies are required for this package:
 - **`numpy`**: Provides array operations and numerical computations.
 - **`scipy.special.logit`**: Used for logistic transformation calculations.
 - **`astropy.cosmology.Planck18`**: Defines the cosmological model used in distance and redshift calculations.
@@ -642,14 +648,14 @@ import time
 
 #### Dependencies
 
-The following libraries are required for this subpackage:
-- **`astropy.coordinates`** – Handles celestial coordinate transformations.
-- **`astropy.table`** – Provides structured table operations.
-- **`astroquery.ipac.ned`** – Interfaces with NED to query extragalactic objects.
-- **`astroquery.xmatch`** – Provides access to the CDS XMatch service for catalog cross-matching.
-- **`astropy.units`** – Enables unit-aware calculations.
-- **`numpy`** – Supports numerical computations.
-- **`time`** – Used for managing query delays and execution timing.
+The following dependencies are required for this subpackage:
+- **`astropy.coordinates`**: Handles celestial coordinate transformations.
+- **`astropy.table`**: Provides structured table operations.
+- **`astroquery.ipac.ned`**: Interfaces with NED to query extragalactic objects.
+- **`astroquery.xmatch`**: Provides access to the CDS XMatch service for catalog cross-matching.
+- **`astropy.units`**: Enables unit-aware calculations.
+- **`numpy`**: Supports numerical computations.
+- **`time`**: Used for managing query delays and execution timing.
 
 #### Global Parameters
 
@@ -858,5 +864,143 @@ These tables provide **precomputed K-correction factors** for the W1 magnitude a
 ---
 
 ## Public Pipeline
+
+The **WISE2MBH** public pipeline is designed to function on any system that meets the required Python version and dependencies. These requirements are clearly outlined [here](https://github.com/joacoh/wise2mbh?tab=readme-ov-file#instalation).  
+
+This section provides a detailed breakdown of the pipeline’s functionality, explaining each code segment as it appears in the original file.
+
+### Preamble
+
+```python
+import wise2mbh as wm 
+import numpy as np
+from astropy.table import Table
+import gc
+import time
+
+no_data = 9876543.0
+verbose = False
+chunk = 400
+mc_size = int(1e3)
+save_csv = False
+directory = 'samples/AllWISE_sample.fits'
+
+print('Running with an MC size of {}, if this is not correct, please abort.'.format(mc_size))
+```
+
+This section imports the necessary dependencies, initializes key variables, and prints a warning message about the Monte Carlo (MC) size:
+
+#### Dependencies
+
+The following dependencies are required for this pipeline:
+  - **`wise2mbh`**: for the main pipeline functions.
+  - **`numpy`**: for numerical operations.
+  - **`astropy.table`**: for handling tabular data.
+  - **`gc`**: for garbage collection.
+  - **`time`**: for timing and delays.
+
+#### Variables
+
+  - **`no_data = 9876543.0`**: Flag value for missing data, it can be changed to the needed value.
+  - **`verbose = False`**: Flag for detailed output.
+  - **`chunk = 400`**: Size of data chunks for processing.
+  - **`mc_size = int(1e3)`**: Number of Monte Carlo simulations.
+  - **`save_csv = False`**: Flag for saving results in CSV (`True`) or FITS (`False`).
+  - **`directory`**: Path to the sample FITS file, it can changed to the needed value.
+
+At the end, the print statement show the `mc_size` variable, due to its relevance in memory consumption, time and integrity of the final results. 
+
+### Importing and Depuring initial sample
+
+```python
+input_sample = Table.read(directory)
+
+size_before_depure = len(input_sample)
+print(f'Size before depure: {size_before_depure}')
+
+allowed_z = input_sample[input_sample['Z']!=0]                                                  #Masking of null redshifts
+qph_list = input_sample['qph'].tolist()                                                         #Extract quality flags
+null_phot = ['X', 'Z']                                                                          #Null and uplim values in W bands
+not_null_quality = [not any(letter in qph[:-1] for letter in null_phot) for qph in qph_list]    #Test quality flags
+
+input_sample = allowed_z[not_null_quality].copy()                                               #Keep non-null values in quality
+
+size_after_depure = len(input_sample)
+rejected = size_before_depure - size_after_depure
+print(f'Size after depure: {size_after_depure}')
+
+input_sample['INTERNAL_ID'] = np.arange(0,len(input_sample))
+input_sample['NED_TYPE'] = 'Unknown'
+input_sample['T'] = no_data
+
+for err in ['e_W1mag','e_W2mag','e_W3mag']:
+    try:
+        fill_err_zero = input_sample[err].data.filled(0)
+        input_sample[err] = fill_err_zero
+        print('{} band present null entries in {} column. Filled with zeros'.format(err[2:4], err))
+    except:
+        print('Every {} band entry have 1-sigma error in the {} column.'.format(err[2:4], err))
+    
+input_sample.add_index('INTERNAL_ID')
+
+rows = np.arange(0,len(input_sample)+chunk,chunk)
+```
+
+1. **Load Sample Data**:
+   - `input_sample = Table.read(directory)`  
+     Reads the input sample from a FITS file at the given directory.
+
+2. **Initial Size**:
+   - `size_before_depure = len(input_sample)`  
+     Stores the size of the sample before any filtering.
+   - `print(f'Size before depure: {size_before_depure}')`  
+     Prints the size before filtering.
+
+3. **Filter Redshifts**:
+   - `allowed_z = input_sample[input_sample['Z'] != 0]`  
+     Filters out entries with a redshift (`Z`) of 0 (invalid or missing).
+
+4. **Extract and Test Quality Flags**:
+   - `qph_list = input_sample['qph'].tolist()`  
+     Extracts the quality flags from the 'qph' column into a list.
+   - `null_phot = ['X', 'Z']`  
+     Defines values considered as null or upper limit (in W bands).
+   - `not_null_quality = [not any(letter in qph[:-1] for letter in null_phot) for qph in qph_list]`  
+     Creates a boolean list to identify valid quality flags (excludes 'X' and 'Z').
+
+5. **Apply Filtering**:
+   - `input_sample = allowed_z[not_null_quality].copy()`  
+     Filters the sample to keep only those with valid redshifts and quality flags.
+
+6. **Size After Filtering**:
+   - `size_after_depure = len(input_sample)`  
+     Stores the size of the sample after filtering.
+   - `rejected = size_before_depure - size_after_depure`  
+     Calculates how many entries were removed.
+   - `print(f'Size after depure: {size_after_depure}')`  
+     Prints the size after filtering.
+
+7. **Add Internal Columns**:
+   - `input_sample['INTERNAL_ID'] = np.arange(0, len(input_sample))`  
+     Adds an internal ID column starting from 0.
+   - `input_sample['NED_TYPE'] = 'Unknown'`  
+     Initializes a column for NED object types, setting the value as 'Unknown'.
+   - `input_sample['T'] = no_data`  
+     Adds a column 'T' initialized to a placeholder value (`no_data`).
+
+8. **Handle Errors in Magnitude Columns**:
+   - Loops over the error columns (`e_W1mag`, `e_W2mag`, `e_W3mag`):
+     - `fill_err_zero = input_sample[err].data.filled(0)`  
+       Fills missing data with zeros.
+     - Updates the error columns with the filled values and prints a message indicating any filled null entries.
+
+9. **Add Index**:
+   - `input_sample.add_index('INTERNAL_ID')`  
+     Adds an index based on the 'INTERNAL_ID' column for faster access.
+
+10. **Chunking for Processing**:
+    - `rows = np.arange(0, len(input_sample) + chunk, chunk)`  
+      Prepares a list of row indices, dividing the data into chunks of size `chunk`.
+
 
 ## Internal Pipeline
