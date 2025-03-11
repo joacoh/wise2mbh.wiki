@@ -16,11 +16,11 @@ This sections contains the following contents:
 1. <a href="#query">wise2mbh.query functions</a>
 1. <a href="#kcor">wise2mbh.kcorrections functions</a>
 
+---
+
 <a name='main'/>
 
 ### wise2mbh functions
-
----
 
 #### Preamble
 
@@ -35,13 +35,14 @@ rng = default_rng()
 mc_size = 1000
 ```
 
-The package relies on several external libraries and internal functions to perform calculations related to galaxy properties and black hole masses. Below is an overview of the key dependencies:
+#### Dependencies
 
-- **NumPy (`numpy`)**: Provides array operations and numerical computations.
-- **SciPy (`scipy.special.logit`)**: Used for logistic transformation calculations.
-- **Astropy (`astropy.cosmology.Planck18`)**: Defines the cosmological model used in distance and redshift calculations.
-- **NumPy Random Generator (`numpy.random.default_rng`)**: Ensures reproducibility in Monte Carlo simulations.
-- **K-corrections (`wise2mbh.kcorrections`)**: Includes functions (`ekcorr`, `skcorr`, `lkcorr`) to load K-correction tables.
+The following libraries are required for this package:
+- **`numpy`**: Provides array operations and numerical computations.
+- **`scipy.special.logit`**: Used for logistic transformation calculations.
+- **`astropy.cosmology.Planck18`**: Defines the cosmological model used in distance and redshift calculations.
+- **`numpy.random.default_rng`**: Ensures reproducibility in Monte Carlo simulations.
+- **`wise2mbh.kcorrections`**: Includes functions (`ekcorr`, `skcorr`, `lkcorr`) to load K-correction tables.
 
 #### Global Parameters
 
@@ -621,15 +622,240 @@ Calculates the **AGN fraction** to avoid contamination in the stellar mass estim
 
 </details>
 
+---
+
 <a name='query'/>
 
 ### wise2mbh.query functions
+
+#### Preamble
+
+```python
+from astropy.coordinates import SkyCoord
+from astropy.table import Table, vstack
+from astroquery.ipac.ned import Ned
+import astropy.units as u
+from astroquery.xmatch import XMatch
+import numpy as np
+import time
+```
+
+#### Dependencies
+
+The following libraries are required for this subpackage:
+- **`astropy.coordinates`** – Handles celestial coordinate transformations.
+- **`astropy.table`** – Provides structured table operations.
+- **`astroquery.ipac.ned`** – Interfaces with NED to query extragalactic objects.
+- **`astroquery.xmatch`** – Provides access to the CDS XMatch service for catalog cross-matching.
+- **`astropy.units`** – Enables unit-aware calculations.
+- **`numpy`** – Supports numerical computations.
+- **`time`** – Used for managing query delays and execution timing.
+
+#### Global Parameters
+
+- **`sleep_time = 0.2`**: Specifies the default time between iterations to avoid ban from the server.
+
+#### Functions
+
+## `query_ned`
+
+```python
+def query_ned(input_table, ra_column='RA', dec_column='DEC', radius=3, equinox='J2000.0', chunk=400, sleep_time=sleep_time):
+    table = input_table
+
+    if (ra_column not in table.colnames or dec_column not in table.colnames):
+        raise ValueError(f"Columns '{ra_column}' and '{dec_column}' must exist in the input table.")
+    
+    table['INTERNAL_INDEX'] = list(range(len(table)))
+    table['Z'] = np.float64(0)
+    table['NED_TYPE'] = 'Unknown'
+
+    if len(table)<=chunk:
+
+        coordinates = SkyCoord(table[ra_column].value*u.deg, table[dec_column].value*u.deg, equinox=equinox)
+
+        for i, coord in enumerate(coordinates):
+            ned_results = Ned.query_region(coord, radius=radius*u.arcsec)
+            
+            if len(ned_results)==0:  
+                continue
+
+            ned_results.sort('Separation')
+            ned_results['Redshift'] = ned_results['Redshift'].filled(0)
+            ned_results = ned_results[0][['Redshift','Type']]
+            
+            if table['INTERNAL_INDEX'][i] == i:
+                table[i][['Z','NED_TYPE']] = ned_results
+        
+    else:  
+        print('Table size bigger than defined chunk ({}), applying slicing.'.format(chunk))
+        rows = np.arange(0,len(table)+chunk,chunk)
+        ini_query = table[rows[0]:rows[1]]
+
+        coordinates = SkyCoord(ini_query[ra_column].value*u.deg, ini_query[dec_column].value*u.deg, equinox=equinox)
+
+        for i, coord in enumerate(coordinates):
+            ned_results = Ned.query_region(coord, radius=radius*u.arcsec)
+            
+            if len(ned_results)==0:  
+                continue
+
+            ned_results.sort('Separation')
+            ned_results['Redshift'] = ned_results['Redshift'].filled(0)
+            ned_results = ned_results[0][['Redshift','Type']]
+            
+            if ini_query['INTERNAL_INDEX'][i] == i:
+                ini_query[i][['Z','NED_TYPE']] = ned_results       
+
+        for index in range(1, len(rows)-1):
+            temp_table = table[rows[index]:rows[index+1]]
+            coordinates = SkyCoord(temp_table[ra_column].value*u.deg, temp_table[dec_column].value*u.deg, equinox=equinox)
+
+            for i, coord in enumerate(coordinates):
+                ned_results = Ned.query_region(coord, radius=radius*u.arcsec)
+                
+                if len(ned_results)==0:  
+                    continue
+
+                ned_results.sort('Separation')
+                ned_results['Redshift'] = ned_results['Redshift'].filled(0)
+                ned_results = ned_results[0][['Redshift','Type']]
+                
+                if temp_table['INTERNAL_INDEX'][i] == i:
+                    temp_table[i][['Z','NED_TYPE']] = ned_results      
+            
+            ini_query = vstack([ini_query,temp_table])
+            time.sleep(sleep_time)
+        table = ini_query
+
+    table.remove_column('INTERNAL_INDEX')
+
+    object_types_to_keep = ['G', 'QSO', 'RadioS']
+    for row in table:
+        if row['NED_TYPE'] not in object_types_to_keep:
+            row['NED_TYPE'] = 'Unknown'
+
+    return table
+```
+
+<details>
+  <summary><b>Show more</b></summary>
+
+### Description
+Queries the **NASA/IPAC Extragalactic Database (NED)** for additional information based on **RA and DEC coordinates** and merges the results with the input table. It retrieves **redshift (Z)** and **object type** (e.g., Galaxy, QSO, Radio Source). The function processes large tables in chunks to prevent memory overflow.
+
+### Parameters
+- **`input_table`** (*astropy.table.Table*)  
+  The **input table** containing RA and DEC coordinates.
+
+- **`ra_column`** (*str*, optional)  
+  Name of the **RA column** in the table, default is `'RA'`.
+
+- **`dec_column`** (*str*, optional)  
+  Name of the **DEC column** in the table, default is `'DEC'`.
+
+- **`radius`** (*float*, optional)  
+  **Search radius** in arcseconds, default is `3`.
+
+- **`equinox`** (*str*, optional)  
+  The **equinox** for coordinates, default is `'J2000.0'`.
+
+- **`chunk`** (*int*, optional)  
+  **Batch size** for querying large tables to avoid overflow, default is `400`.
+
+### Returns
+- **`table`** (*astropy.table.Table*)  
+  The **merged table** containing original data with added **redshift (Z) and NED object type**. If no match is found, redshift defaults to `0` and type to `'Unknown'`.
+
+</details>
+
+## `xmatch_by_chunk`
+
+```python
+def xmatch_by_chunk(input_table, ra_column='RA', dec_column='DEC', radius=3, chunk=400, sleep_time=sleep_time, catalog='vizier:II/328/allwise'):
+    rows = np.arange(0,len(input_table)+chunk,chunk)
+    print('Slicing into {} slices of size {}'.format(len(rows)-1, chunk))
+    ini_query = XMatch.query(cat1=input_table[rows[0]:rows[1]],
+                    cat2=catalog,
+                    max_distance=radius*u.arcsec, colRA1=ra_column,
+                    colDec1=dec_column)
+
+    for index in range(1, len(rows)-1):
+        print('Iteration from row {} to {} out of {} rows ({}%)'.format(rows[index], rows[index+1], rows[-1], np.around(((rows[index]+rows[index+1])/2)/rows[-1]*100, decimals=2)))
+        next_query = XMatch.query(cat1=input_table[rows[index]:rows[index+1]],
+                        cat2=catalog,
+                        max_distance=radius*u.arcsec, colRA1=ra_column,
+                        colDec1=dec_column)
+        ini_query = vstack([ini_query,next_query])
+        time.sleep(sleep_time)
+    
+    return ini_query
+```
+
+<details>
+  <summary><b>Show more</b></summary>
+
+### Description
+Performs a **cross-match (XMatch)** between an input catalog and the **AllWISE catalog** in **Vizier**, using **RA and DEC coordinates**. The function processes large tables in **chunks** to prevent memory overflow and provides progress updates during execution.
+
+### Parameters
+- **`input_table`** (*astropy.table.Table*)  
+  The **input table** containing RA and DEC coordinates.
+
+- **`ra_column`** (*str*, optional)  
+  Name of the **RA column** in the table, default is `'RA'`.
+
+- **`dec_column`** (*str*, optional)  
+  Name of the **DEC column** in the table, default is `'DEC'`.
+
+- **`radius`** (*float*, optional)  
+  **Search radius** in arcseconds, default is `3`.
+
+- **`chunk`** (*int*, optional)  
+  **Batch size** for querying large tables to avoid overflow, default is `400`.
+
+- **`catalog`** (*str*, optional)  
+  The **Vizier catalog identifier** to cross-match with, default is `'vizier:II/328/allwise'` (AllWISE).
+
+### Returns
+- **`table`** (*astropy.table.Table*)  
+  The **merged table** containing original data with **AllWISE catalog information**.
+
+</details>
 
 ---
 
 <a name='kcor'/>
 
 ### wise2mbh.kcorrections functions
+
+This subpackage is only meant to provide access to the K-correction tables and load them in the memory, to then be used by the `wise2mbh.kcorr_table` function.
+
+#### Content
+
+```python
+import pkg_resources
+import pandas as pd
+
+ekcorr = pd.read_table(pkg_resources.resource_filename('wise2mbh.kcorrections','E.kcorrection_fw1_w1w2_w1w3.tbl'), sep='\s+')
+skcorr = pd.read_table(pkg_resources.resource_filename('wise2mbh.kcorrections','Sb.kcorrection_fw1_w1w2_w1w3.tbl'), sep='\s+')
+lkcorr = pd.read_table(pkg_resources.resource_filename('wise2mbh.kcorrections','S0.kcorrection_fw1_w1w2_w1w3.tbl'), sep='\s+')
+```
+
+#### Dependencies
+
+- **`pkg_resources`**: Enables access to package data files.
+- **`pandas`**: Handles table loading and manipulation.
+
+#### Global Parameters
+
+- **`ekcorr`**: K-correction table for **Elliptical galaxies** (`E.kcorrection_fw1_w1w2_w1w3.tbl`).
+- **`skcorr`**: K-correction table for **Spiral galaxies** (`Sb.kcorrection_fw1_w1w2_w1w3.tbl`).
+- **`lkcorr`**: K-correction table for **Lenticular galaxies** (`S0.kcorrection_fw1_w1w2_w1w3.tbl`).
+
+These tables provide **precomputed K-correction factors** for the W1 magnitude and many WISE colors, facilitating accurate rest-frame magnitude/color estimations.
+
+---
 
 ## Public Pipeline
 
