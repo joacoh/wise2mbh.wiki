@@ -867,7 +867,21 @@ These tables provide **precomputed K-correction factors** for the W1 magnitude a
 
 The **WISE2MBH** public pipeline is designed to function on any system that meets the required Python version and dependencies. These requirements are clearly outlined [here](https://github.com/joacoh/wise2mbh?tab=readme-ov-file#instalation).  
 
-This section provides a detailed breakdown of the pipeline’s functionality, explaining each code segment as it appears in the original file.
+This section provides a detailed breakdown of the pipeline’s functionality, explaining each code segment as it appears in the original file:
+
+1. <a href="#pp-pre">Preamble</a>
+1. <a href="#pp-import">Importing and Depuring initial sample</a>
+1. <a href="#pp-start">Start main algorithm</a>
+1. <a href="#pp-class">Classifying objects between Galaxies or AGN/QSO</a>
+1. <a href="#pp-sfr">Estimating SFR from obs. W3 magnitude and W2-W3 color</a>
+1. <a href="#pp-k-cor">Calculating K-corrections for W1, W2 and W3 magnitudes/colors</a>
+1. <a href="#pp-star">Estimating total stellar mass from corrected W1 magnitude and W1-W2 color</a>
+1. <a href="#pp-agn">AGN compensation</a>
+1. <a href="#pp-morph">Estimating T-type from corrected W2-W3 color</a>
+1. <a href="#pp-mbh">Obtaining B/T from T-type, obtaining bulge mass from B/T and total stellar mass and then MBH</a>
+1. <a href="#pp-final">Final steps and saving results</a>
+
+<a name='pp-pre'/>
 
 ### Preamble
 
@@ -909,6 +923,8 @@ The following dependencies are required for this pipeline:
   - **`directory`**: Path to the sample FITS file, it can changed to the needed value.
 
 At the end, the print statement show the `mc_size` variable, due to its relevance in memory consumption, time and integrity of the final results. 
+
+<a name='pp-import'/>
 
 ### Importing and Depuring initial sample
 
@@ -998,7 +1014,9 @@ rows = np.arange(0,len(input_sample)+chunk,chunk)
     - `rows = np.arange(0, len(input_sample) + chunk, chunk)`  
       Prepares a list of row indices, dividing the data into chunks of size `chunk`.
 
-### Main algorithm
+<a name='pp-main'/>
+
+### Start main algorithm
 
 ```python
 print('Running WISE2MBH for catalog in {}:'.format(directory))
@@ -1099,6 +1117,8 @@ for index in range(0,len(rows)-1):
    - `f1complete = np.zeros(np.shape(w1)[0])`  
      Initializes an array for flags related to the completeness of the first band.
 
+<a name='pp-class'/>
+
 ### Classifying objects between Galaxies or AGN/QSO
 
 ```python
@@ -1148,6 +1168,8 @@ for index in range(0,len(rows)-1):
 
 These conditions categorize objects based on their redshift, type, and color properties into optimal, suboptimal, or not acceptable for K-correction.
 
+<a name='pp-sfr'/>
+
 ### Estimating SFR from obs. W3 magnitude and W2-W3 color
 
 ```python
@@ -1193,6 +1215,8 @@ These conditions categorize objects based on their redshift, type, and color pro
      For objects with redshift greater than 0.5, the alert flag is updated to 2, indicating a different level of concern for these objects.
 
 These steps calculate the SFR for all objects, handle contaminants with special treatment.
+
+<a name='pp-kcor'/>
 
 ### Calculating K-corrections for W1, W2 and W3 magnitudes/colors
 
@@ -1370,6 +1394,8 @@ These steps calculate the SFR for all objects, handle contaminants with special 
 
 These steps calculate and apply the necessary K-corrections for the W1, W2, and W3 magnitudes/colors, depending on the object's redshift and type, and store the results in the `allwise` dataframe for further analysis.
 
+<a name='pp-star'/>
+
 ### Estimating total stellar mass from corrected W1 magnitude and W1-W2 color
 
 ```python
@@ -1475,6 +1501,8 @@ These steps calculate and apply the necessary K-corrections for the W1, W2, and 
    - `allwise_uplim_cond = object_condition | color_condition_1 | color_condition_2`  
      This defines the condition for objects that meet any of the specified conditions (objects for which upper limits will be applied).
 
+<a name='pp-agn'/>
+
 ### AGN compensation
 
 ```python
@@ -1509,6 +1537,8 @@ These steps calculate and apply the necessary K-corrections for the W1, W2, and 
 4. **Storing AGN Fraction**:
    - `allwise['AGN_FRACTION'] = agn_frac_ready`  
      Stores the final AGN fraction in the `AGN_FRACTION` column of the `allwise` data frame.
+
+<a name='pp-morph'/>
 
 ### Estimating T-type from corrected W2-W3 color
 
@@ -1587,6 +1617,8 @@ These steps calculate and apply the necessary K-corrections for the W1, W2, and 
      - If the variable does not exist, prints a message:  
        - `if verbose: print(f"{var_name} doesn't exist, skipping")`
 
+<a name='pp-mbh'/>
+
 ### Obtaining B/T from T-type, obtaining bulge mass from B/T and total stellar mass and then MBH
 
 ```python
@@ -1614,8 +1646,6 @@ These steps calculate and apply the necessary K-corrections for the W1, W2, and 
     allwise['logMBH_AGN_Cleaned'] = np.median(comp_mbh, axis=1)         
     allwise['low_logMBH_AGN_Cleaned'], allwise['high_logMBH_AGN_Cleaned'] = np.percentile(comp_mbh_cleaned, [16,84], axis=1)
 ```
-
-### Code Explanation
 
 1. **Initializing B/T Column**:
    - `allwise['BT'] = no_data`  
@@ -1672,6 +1702,8 @@ These steps calculate and apply the necessary K-corrections for the W1, W2, and 
 
    - `allwise['low_logMBH_AGN_Cleaned'], allwise['high_logMBH_AGN_Cleaned'] = np.percentile(comp_mbh_cleaned, [16, 84], axis=1)`  
      Stores the 16th and 84th percentiles of the compensated black hole mass (AGN cleaned) in the `low_logMBH_AGN_Cleaned` and `high_logMBH_AGN_Cleaned` columns, respectively.
+
+<a name='pp-final'/>
 
 ### Final steps and saving results
 
