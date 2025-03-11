@@ -1220,11 +1220,7 @@ These steps calculate the SFR for all objects, handle contaminants with special 
 
 ### Calculating K-corrections for W1, W2 and W3 magnitudes/colors
 
-```python
-    '''
-    Calculating K-corrections for W1, W2 and W3 magnitudes
-    '''
-                                                                                           
+```python                                                                                    
     allwise['K_QUALITY'] = 0
     allwise['K_QUALITY'] = np.where(suboptimal_cond, 1, allwise['K_QUALITY'])
     allwise['K_QUALITY'] = np.where(nok_cond, 2, allwise['K_QUALITY'])
