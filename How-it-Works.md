@@ -918,12 +918,12 @@ input_sample = Table.read(directory)
 size_before_depure = len(input_sample)
 print(f'Size before depure: {size_before_depure}')
 
-allowed_z = input_sample[input_sample['Z']!=0]                                                  #Masking of null redshifts
-qph_list = input_sample['qph'].tolist()                                                         #Extract quality flags
-null_phot = ['X', 'Z']                                                                          #Null and uplim values in W bands
-not_null_quality = [not any(letter in qph[:-1] for letter in null_phot) for qph in qph_list]    #Test quality flags
+allowed_z = input_sample[input_sample['Z']!=0]                                               
+qph_list = input_sample['qph'].tolist()                                                       
+null_phot = ['X', 'Z']                                                                         
+not_null_quality = [not any(letter in qph[:-1] for letter in null_phot) for qph in qph_list]   
 
-input_sample = allowed_z[not_null_quality].copy()                                               #Keep non-null values in quality
+input_sample = allowed_z[not_null_quality].copy()                                             
 
 size_after_depure = len(input_sample)
 rejected = size_before_depure - size_after_depure
@@ -983,10 +983,6 @@ rows = np.arange(0,len(input_sample)+chunk,chunk)
 7. **Add Internal Columns**:
    - `input_sample['INTERNAL_ID'] = np.arange(0, len(input_sample))`  
      Adds an internal ID column starting from 0.
-   - `input_sample['NED_TYPE'] = 'Unknown'`  
-     Initializes a column for NED object types, setting the value as 'Unknown'.
-   - `input_sample['T'] = no_data`  
-     Adds a column 'T' initialized to a placeholder value (`no_data`).
 
 8. **Handle Errors in Magnitude Columns**:
    - Loops over the error columns (`e_W1mag`, `e_W2mag`, `e_W3mag`):
@@ -1002,5 +998,827 @@ rows = np.arange(0,len(input_sample)+chunk,chunk)
     - `rows = np.arange(0, len(input_sample) + chunk, chunk)`  
       Prepares a list of row indices, dividing the data into chunks of size `chunk`.
 
+### Main algorithm
+
+```python
+print('Running WISE2MBH for catalog in {}:'.format(directory))
+for index in range(0,len(rows)-1):
+    if index==0:
+        start_time = time.time()
+    else:
+        print('Iteration from row {} to {} out of {} rows ({}%)'.format(rows[index], rows[index+1], rows[-1], np.around(((rows[index]+rows[index+1])/2)/rows[-1]*100, decimals=2)))
+    
+    allwise = input_sample.iloc['INTERNAL_ID',rows[index]:rows[index+1]]                   
+    size_sub_sample = len(allwise)
+
+    allwise['W1-W2_obs'] = allwise['W1mag'] - allwise['W2mag']
+    allwise['W2-W3_obs'] = allwise['W2mag'] - allwise['W3mag']
+
+    w1 = wm.array_montecarlo(allwise['W1mag'],allwise['e_W1mag'],n=mc_size)
+    w2 = wm.array_montecarlo(allwise['W2mag'],allwise['e_W2mag'],n=mc_size)
+    w3 = wm.array_montecarlo(allwise['W3mag'],allwise['e_W3mag'],n=mc_size)
+    z = np.array(allwise['Z'])
+
+    w1w2_obs = w1.astype(float)-w2.astype(float)
+    w2w3_obs = w2.astype(float)-w3.astype(float)
+
+    first_reject_zone = allwise['W2-W3_obs']<=4.4
+
+    w1 = w1[first_reject_zone]
+    w2 = w2[first_reject_zone]
+    w3 = w3[first_reject_zone]
+    z = z[first_reject_zone]
+
+    w1w2_obs = w1w2_obs[first_reject_zone]
+    w2w3_obs = w2w3_obs[first_reject_zone]
+
+    allwise = allwise[first_reject_zone]
+
+    w1w2_kcors = np.zeros(np.shape(w1w2_obs)[0])                                                
+    w2w3_kcors = np.zeros(np.shape(w2w3_obs)[0])
+    f1complete = np.zeros(np.shape(w1)[0])
+```
+
+1. **Start Message**:
+   - `print('Running WISE2MBH for catalog in {}:'.format(directory))`  
+     Prints a message indicating the start of the process for the given catalog directory.
+
+2. **Iterate Through Rows in Chunks**:
+   - `for index in range(0, len(rows) - 1):`  
+     Iterates over the row indices in chunks.
+     - `if index == 0:`  
+       Records the start time of the first iteration.
+     - `else:`  
+       Prints progress details for subsequent iterations, including the current row range and percentage of completion.
+
+3. **Slice Input Sample**:
+   - `allwise = input_sample.iloc['INTERNAL_ID', rows[index]:rows[index+1]]`  
+     Takes a slice of the data based on the current chunk of row indices.
+
+4. **Calculate Colors**:
+   - `allwise['W1-W2_obs'] = allwise['W1mag'] - allwise['W2mag']`  
+     Calculates the observed W1-W2 color.
+   - `allwise['W2-W3_obs'] = allwise['W2mag'] - allwise['W3mag']`  
+     Calculates the observed W2-W3 color.
+
+5. **Monte Carlo Sampling**:
+   - `w1 = wm.array_montecarlo(allwise['W1mag'], allwise['e_W1mag'], n=mc_size)`  
+     Applies the Monte Carlo method to W1 magnitudes and their errors.
+   - `w2 = wm.array_montecarlo(allwise['W2mag'], allwise['e_W2mag'], n=mc_size)`  
+     Applies the Monte Carlo method to W2 magnitudes and their errors.
+   - `w3 = wm.array_montecarlo(allwise['W3mag'], allwise['e_W3mag'], n=mc_size)`  
+     Applies the Monte Carlo method to W3 magnitudes and their errors.
+   - `z = np.array(allwise['Z'])`  
+     Converts the redshift values to a numpy array.
+
+6. **Compute Colors After Monte Carlo**:
+   - `w1w2_obs = w1.astype(float) - w2.astype(float)`  
+     Computes the W1-W2 observed color for Monte Carlo samples.
+   - `w2w3_obs = w2.astype(float) - w3.astype(float)`  
+     Computes the W2-W3 observed color for Monte Carlo samples.
+
+7. **First Rejection Zone**:
+   - `first_reject_zone = allwise['W2-W3_obs'] <= 4.4`  
+     Defines the first rejection zone based on the W2-W3 observed color.
+
+8. **Apply Rejection Zone**:
+   - Filters the Monte Carlo arrays and observed colors by the rejection zone:
+     - `w1 = w1[first_reject_zone]`
+     - `w2 = w2[first_reject_zone]`
+     - `w3 = w3[first_reject_zone]`
+     - `z = z[first_reject_zone]`
+     - `w1w2_obs = w1w2_obs[first_reject_zone]`
+     - `w2w3_obs = w2w3_obs[first_reject_zone]`
+     - `allwise = allwise[first_reject_zone]`
+
+9. **Initialize K-Corrections Arrays**:
+   - `w1w2_kcors = np.zeros(np.shape(w1w2_obs)[0])`  
+     Initializes an array for W1-W2 K-corrections.
+   - `w2w3_kcors = np.zeros(np.shape(w2w3_obs)[0])`  
+     Initializes an array for W2-W3 K-corrections.
+   - `f1complete = np.zeros(np.shape(w1)[0])`  
+     Initializes an array for flags related to the completeness of the first band.
+
+### Classifying objects between Galaxies or AGN/QSO
+
+```python
+    object_condition = (allwise['NED_TYPE']=='RadioS') | (allwise['NED_TYPE']=='QSO')
+    color_condition_1 = (allwise['W1-W2_obs']>0.8) & (allwise['W2-W3_obs']<2.2)
+    color_condition_2 = (allwise['W1-W2_obs']>wm.w1w2_treshold_qso(allwise['W2-W3_obs'])) & (allwise['W2-W3_obs']>=2.2) & (allwise['W2-W3_obs']<=4.4)
+
+    optimal_cond = (allwise['Z']<0.5) & ~object_condition & ~(color_condition_1 | color_condition_2)
+    suboptimal_cond = (allwise['Z']>=0.5) & (allwise['Z']<=3) & ~object_condition & ~(color_condition_1 | color_condition_2)
+    nok_cond = (allwise['Z']>3) | object_condition | color_condition_1 | color_condition_2
+```
+
+1. **Object Type Condition**:
+   - `object_condition = (allwise['NED_TYPE'] == 'RadioS') | (allwise['NED_TYPE'] == 'QSO')`  
+     This condition filters objects with `NED_TYPE` equal to 'RadioS' (radio sources) or 'QSO' (quasi-stellar objects), marking them as special object types that need to be excluded from other conditions.
+
+2. **Color Condition 1**:
+   - `color_condition_1 = (allwise['W1-W2_obs'] > 0.8) & (allwise['W2-W3_obs'] < 2.2)`  
+     Filters objects that have a W1-W2 observed color greater than 0.8 and a W2-W3 observed color less than 2.2. These are color-based conditions to exclude certain objects from further analysis.
+
+3. **Color Condition 2**:
+   - `color_condition_2 = (allwise['W1-W2_obs'] > wm.w1w2_treshold_qso(allwise['W2-W3_obs'])) & (allwise['W2-W3_obs'] >= 2.2) & (allwise['W2-W3_obs'] <= 4.4)`  
+     Defines another color condition where the W1-W2 observed color must exceed a threshold calculated using the function `w1w2_treshold_qso`, and the W2-W3 observed color should be between 2.2 and 4.4.
+
+4. **Optimal, Suboptimal, and NOK Conditions**:
+   - **Optimal Condition**: 
+     - `optimal_cond = (allwise['Z'] < 0.5) & ~object_condition & ~(color_condition_1 | color_condition_2)`  
+       Filters objects with redshifts less than 0.5, excluding those of object types defined by `object_condition`, and excluding those that satisfy either of the color conditions.
+
+   - **Suboptimal Condition**: 
+     - `suboptimal_cond = (allwise['Z'] >= 0.5) & (allwise['Z'] <= 3) & ~object_condition & ~(color_condition_1 | color_condition_2)`  
+       Filters objects with redshifts between 0.5 and 3, excluding those of object types defined by `object_condition`, and excluding those that satisfy either of the color conditions.
+
+   - **NOK (no K-correction) Condition**: 
+     - `nok_cond = (allwise['Z'] > 3) | object_condition | color_condition_1 | color_condition_2`  
+       Includes objects with redshifts greater than 3 or objects that satisfy the `object_condition` or any of the color conditions.
+
+5. **Creating Subsamples Based on Conditions**:
+   - `optimal_sample = allwise[optimal_cond]`  
+     The objects that meet the `optimal_cond` condition (optimal redshift and properties) are stored in `optimal_sample`.
+
+   - `suboptimal_sample = allwise[suboptimal_cond]`  
+     The objects that meet the `suboptimal_cond` condition (suboptimal redshift and properties) are stored in `suboptimal_sample`.
+
+   - `nok_sample = allwise[nok_cond]`  
+     The objects that meet the `nok_cond` condition (not acceptable) are stored in `nok_sample`.
+
+These conditions categorize objects based on their redshift, type, and color properties into optimal, suboptimal, or not acceptable for K-correction.
+
+### Estimating SFR from obs. W3 magnitude and W2-W3 color
+
+```python
+    sfr = wm.w3_to_SFR(w3,w2w3_obs,z[:,None],mc=True,n=mc_size)
+    ids_cont = np.where(object_condition & (color_condition_1 | color_condition_2))
+    sfr_cont = wm.w3_to_SFR(w3[ids_cont],w2w3_obs[ids_cont],z[:,None][ids_cont],ulirgs=True,mc=True,n=mc_size)
+
+    sfr[ids_cont] = sfr_cont
+
+    allwise['logSFR'] = np.median(sfr, axis=1)         
+    allwise['low_logSFR'], allwise['high_logSFR'] = np.percentile(sfr, [16,84], axis=1)
+    allwise['SFR_Alert'] = 1*(object_condition & (color_condition_1 | color_condition_2))
+    allwise['SFR_Alert'] = np.where((allwise['Z']>0.5),2,allwise['SFR_Alert'])
+```
+
+1. **Estimating SFR from W3 Magnitude and W2-W3 Color**:
+   - `sfr = wm.w3_to_SFR(w3, w2w3_obs, z[:, None], mc=True, n=mc_size)`  
+     This line estimates the Star Formation Rate (SFR) for each object using the `w3_to_SFR` function from the `wm` (WISE2MBH) module. The function uses the observed W3 magnitude (`w3`), the W2-W3 color (`w2w3_obs`), and redshift (`z`) to calculate the SFR. The `mc=True` argument indicates that Monte Carlo simulations will be used for error propagation, and `n=mc_size` specifies the number of Monte Carlo iterations.
+
+2. **Handling Specific Conditions for Contaminants**:
+   - `ids_cont = np.where(object_condition & (color_condition_1 | color_condition_2))`  
+     This line finds the indices of objects that satisfy the object type condition (`object_condition`) and either of the two color conditions (`color_condition_1` or `color_condition_2`). These are identified as contaminants and treated separately in the next step.
+
+   - `sfr_cont = wm.w3_to_SFR(w3[ids_cont], w2w3_obs[ids_cont], z[:, None][ids_cont], ulirgs=True, mc=True, n=mc_size)`  
+     For the identified contaminants, the SFR is calculated again, but with the `ulirgs=True` argument, which likely adjusts the SFR calculation for objects classified as ULIRGs (Ultra Luminous Infrared Galaxies). Monte Carlo simulations are again applied.
+
+3. **Updating SFR for Contaminants**:
+   - `sfr[ids_cont] = sfr_cont`  
+     The SFR values for the contaminants, previously calculated, are replaced with the new SFR values obtained from the `ulirgs=True` case.
+
+4. **Storing SFR Data**:
+   - `allwise['logSFR'] = np.median(sfr, axis=1)`  
+     The logarithm of the SFR is stored in `logSFR` as the median value across the Monte Carlo simulations for each object.
+
+   - `allwise['low_logSFR'], allwise['high_logSFR'] = np.percentile(sfr, [16, 84], axis=1)`  
+     The 16th and 84th percentiles are stored as `low_logSFR` and `high_logSFR`, respectively, providing the range of the SFR estimates.
+
+5. **Setting SFR Alerts**:
+   - `allwise['SFR_Alert'] = 1*(object_condition & (color_condition_1 | color_condition_2))`  
+     A flag is set to 1 for objects that meet the object condition and either of the color conditions, marking them for special attention (as contaminants or outliers).
+
+   - `allwise['SFR_Alert'] = np.where((allwise['Z'] > 0.5), 2, allwise['SFR_Alert'])`  
+     For objects with redshift greater than 0.5, the alert flag is updated to 2, indicating a different level of concern for these objects.
+
+These steps calculate the SFR for all objects, handle contaminants with special treatment.
+
+### Calculating K-corrections for W1, W2 and W3 magnitudes/colors
+
+```python
+    '''
+    Calculating K-corrections for W1, W2 and W3 magnitudes
+    '''
+                                                                                           
+    allwise['K_QUALITY'] = 0
+    allwise['K_QUALITY'] = np.where(suboptimal_cond, 1, allwise['K_QUALITY'])
+    allwise['K_QUALITY'] = np.where(nok_cond, 2, allwise['K_QUALITY'])
+
+    e_table = wm.kcorr_table('E')
+    l_table = wm.kcorr_table('L')
+    s_table = wm.kcorr_table('S')
+
+    factor_w2 = 171.787
+    factor_w3 = 31.674
+
+    w2w3_limit = -2.5*(np.log10(factor_w3/factor_w2) + 0.1)    #Last value is the flux limit from Mateos et al. (2012)
+
+    identifier = np.random.choice(np.arange(10), size=3, replace=False)
+    for idn, sample, cond in zip(identifier,[optimal_sample, suboptimal_sample, nok_sample], [optimal_cond,suboptimal_cond,nok_cond]):
+        if len(sample)!=0:
+            if idn!=identifier[2]:                                                                      
+                object_condition = (sample['NED_TYPE']=='RadioS') | (sample['NED_TYPE']=='QSO')
+
+                e_index = np.where((sample['T']<=-3) & ~object_condition)[0]
+                l_index = np.where((sample['T']>-3) & (sample['T']<=0) & ~object_condition)[0]          
+                s_index = np.where((sample['T']>0) & (sample['T']!=no_data) & ~object_condition)[0]
+
+                no_type_index = np.where((sample['T']==no_data) & ~object_condition)[0]                
+                w1w2_no_type = sample[no_type_index]['W1-W2_obs']                                      
+                w2w3_no_type = sample[no_type_index]['W2-W3_obs']  
+                z_no_type = sample[no_type_index]['Z']                                                    
+
+                e_f1_kcorrected = wm.get_correction_factor(lookup_table=e_table, redshift=sample[e_index]['Z'], correction_factor='f1')
+                l_f1_kcorrected = wm.get_correction_factor(lookup_table=l_table, redshift=sample[l_index]['Z'], correction_factor='f1')   
+                s_f1_kcorrected = wm.get_correction_factor(lookup_table=s_table, redshift=sample[s_index]['Z'], correction_factor='f1')
+
+                e_w2w3_kcor = wm.get_correction_factor(lookup_table=e_table, redshift=sample[e_index]['Z'], correction_factor='W2-W3')
+                l_w2w3_kcor = wm.get_correction_factor(lookup_table=l_table, redshift=sample[l_index]['Z'], correction_factor='W2-W3')     
+                s_w2w3_kcor = wm.get_correction_factor(lookup_table=s_table, redshift=sample[s_index]['Z'], correction_factor='W2-W3')
+
+                e_w1w2_kcor = wm.get_correction_factor(lookup_table=e_table, redshift=sample[e_index]['Z'], correction_factor='W1-W2')
+                l_w1w2_kcor = wm.get_correction_factor(lookup_table=l_table, redshift=sample[l_index]['Z'], correction_factor='W1-W2')    
+                s_w1w2_kcor = wm.get_correction_factor(lookup_table=s_table, redshift=sample[s_index]['Z'], correction_factor='W1-W2')
+
+                no_type_w1w2_kcor = [
+                    wm.get_correction_factor(lookup_table=e_table, redshift=z, correction_factor='W1-W2') if (color_x<=w2w3_limit)
+                    else wm.get_correction_factor(lookup_table=s_table, redshift=z, correction_factor='W1-W2') if (color_x>w2w3_limit) else 0
+                    for color_x,color_y,z in zip(w2w3_no_type,w1w2_no_type, z_no_type)
+                    ]
+                no_type_w2w3_kcor = [
+                    wm.get_correction_factor(lookup_table=e_table, redshift=z, correction_factor='W2-W3') if (color_x<=w2w3_limit)
+                    else wm.get_correction_factor(lookup_table=s_table, redshift=z, correction_factor='W2-W3') if (color_x>w2w3_limit) else 0
+                    for color_x,color_y,z in zip(w2w3_no_type,w1w2_no_type, z_no_type)
+                    ]
+
+                no_type_f1_kcor = [
+                    wm.get_correction_factor(lookup_table=e_table, redshift=z, correction_factor='f1') if (color_x<=w2w3_limit)
+                    else wm.get_correction_factor(lookup_table=s_table, redshift=z, correction_factor='f1') if (color_x>w2w3_limit) else 1
+                    for color_x,color_y,z in zip(w2w3_no_type,w1w2_no_type, z_no_type)
+                    ]
+
+                w1w2_kcors[np.where(cond)[0][e_index]] = e_w1w2_kcor
+                w1w2_kcors[np.where(cond)[0][l_index]] = l_w1w2_kcor                
+                w1w2_kcors[np.where(cond)[0][s_index]] = s_w1w2_kcor
+                w1w2_kcors[np.where(cond)[0][no_type_index]] = no_type_w1w2_kcor
+
+                w2w3_kcors[np.where(cond)[0][e_index]] = e_w2w3_kcor
+                w2w3_kcors[np.where(cond)[0][l_index]] = l_w2w3_kcor                  
+                w2w3_kcors[np.where(cond)[0][s_index]] = s_w2w3_kcor
+                w2w3_kcors[np.where(cond)[0][no_type_index]] = no_type_w2w3_kcor
+
+                f1complete[np.where(cond)[0][e_index]] = e_f1_kcorrected
+                f1complete[np.where(cond)[0][l_index]] = l_f1_kcorrected                
+                f1complete[np.where(cond)[0][s_index]] = s_f1_kcorrected
+                f1complete[np.where(cond)[0][no_type_index]] = no_type_f1_kcor
+                
+            else:
+                w1w2_kcors[np.where(cond)[0]] = 0
+                w2w3_kcors[np.where(cond)[0]] = 0                                   
+                f1complete[np.where(cond)[0]] = 1
+        else:
+            continue
+ 
+    w1w2_kcorrected = w1w2_obs - w1w2_kcors[:,None]                                 
+    w2w3_kcorrected = w2w3_obs - w2w3_kcors[:,None]
+    
+    w1_flux = 309.540 * (10**(-w1/2.5))
+
+    w1_flux_k_corrected = w1_flux*f1complete[:,None]
+
+    w1_ab_mag = -2.5*np.log10(w1_flux_k_corrected) + 8.926
+    w1_vega_mag_k_corrected = w1_ab_mag-2.699
+
+    w1abs = w1_vega_mag_k_corrected - wm.distance_modulus_z(z)[:,None]
+
+    allwise['W1-W2_kcor_f'] = w1w2_kcors
+    allwise['W2-W3_kcor_f'] = w2w3_kcors
+
+    allwise['W1-W2_kcor'] = np.median(w1w2_kcorrected, axis=1)                     
+    allwise['W2-W3_kcor'] = np.median(w2w3_kcorrected, axis=1)
+```
+
+1. **Setting Initial K-Correction Quality**:
+   - `allwise['K_QUALITY'] = 0`  
+     Initializes the `K_QUALITY` column to 0 for all objects.
+
+   - `allwise['K_QUALITY'] = np.where(suboptimal_cond, 1, allwise['K_QUALITY'])`  
+     For objects that meet the `suboptimal_cond`, the `K_QUALITY` value is set to 1.
+
+   - `allwise['K_QUALITY'] = np.where(nok_cond, 2, allwise['K_QUALITY'])`  
+     For objects that meet the `nok_cond`, the `K_QUALITY` value is set to 2.
+
+2. **Loading K-Correction Tables**:
+   - `e_table = wm.kcorr_table('E')`, `l_table = wm.kcorr_table('L')`, `s_table = wm.kcorr_table('S')`  
+     These lines load the K-correction lookup tables for different galaxy types: Elliptical (`E`), Lenticular (`L`), and Spiral (`S`).
+
+3. **K-Correction Factor Definitions**:
+   - `factor_w2 = 171.787`, `factor_w3 = 31.674`  
+     These are constants used in the calculation of the W2 and W3 magnitudes' flux limits.
+
+   - `w2w3_limit = -2.5*(np.log10(factor_w3/factor_w2) + 0.1)`  
+     This computes the W2-W3 color limit used to determine the appropriate K-correction factors for different objects.
+
+4. **Selecting Random Subsamples**:
+   - `identifier = np.random.choice(np.arange(10), size=3, replace=False)`  
+     Randomly selects 3 identifiers from a set of 10 to apply different K-correction processes on various samples.
+
+5. **K-Correction Calculation for Different Redshift Ranges**:
+   - For each sample (`optimal_sample`, `suboptimal_sample`, `nok_sample`), the corresponding K-corrections for W1, W2, and W3 magnitudes/colors are calculated:
+   
+     - **For `z < 0.5` (Optimal Redshifts)**:
+       - **Object Type Condition**: Filters for different object types (Elliptical, Lenticular, and Spiral) based on the `T` value (which classifies galaxies based on morphology).
+       - **K-Correction Calculation**: For each type of galaxy, the K-correction factor is computed for `W1-W2`, `W2-W3`, and `f1` using the respective K-correction tables.
+       - **For `no_type_index` (Objects with no T value)**: K-corrections are applied based on a color-based threshold (`w2w3_limit`), distinguishing between Elliptical and Spiral galaxies.
+
+     - **For `z > 3` (NOK Condition)**:
+       - No K-correction is applied. The K-correction factors are set to zero, and the `f1complete` values are set to 1 for these objects.
+
+6. **Applying K-Correction Factors**:
+   - The calculated K-corrections (`w1w2_kcors`, `w2w3_kcors`, and `f1complete`) are stored for each object type, depending on the sample conditions (optimal, suboptimal, or NOK).
+
+7. **Correcting the Observed Magnitudes**:
+   - `w1w2_kcorrected = w1w2_obs - w1w2_kcors[:, None]`  
+     The observed `W1-W2` magnitudes are corrected by subtracting the K-correction factors for each object.
+
+   - `w2w3_kcorrected = w2w3_obs - w2w3_kcors[:, None]`  
+     The observed `W2-W3` magnitudes are similarly corrected.
+
+8. **Flux and Magnitude Calculations**:
+   - `w1_flux = 309.540 * (10 ** (-w1 / 2.5))`  
+     The flux for the W1 band is calculated from the observed magnitude.
+
+   - `w1_flux_k_corrected = w1_flux * f1complete[:, None]`  
+     The flux is then corrected using the `f1complete` K-correction factors.
+
+   - `w1_ab_mag = -2.5 * np.log10(w1_flux_k_corrected) + 8.926`  
+     The AB magnitude for the W1 band is calculated from the corrected flux.
+
+   - `w1_vega_mag_k_corrected = w1_ab_mag - 2.699`  
+     The W1 Vega magnitude is then derived by adjusting the AB magnitude.
+
+   - `w1abs = w1_vega_mag_k_corrected - wm.distance_modulus_z(z)[:, None]`  
+     The absolute magnitude for W1 is calculated by applying the distance modulus based on redshift.
+
+9. **Saving the K-Correction Data**:
+   - `allwise['W1-W2_kcor_f'] = w1w2_kcors`, `allwise['W2-W3_kcor_f'] = w2w3_kcors`  
+     The K-correction factors for W1-W2 and W2-W3 are stored in the `allwise` dataframe.
+
+   - `allwise['W1-W2_kcor'] = np.median(w1w2_kcorrected, axis=1)`, `allwise['W2-W3_kcor'] = np.median(w2w3_kcorrected, axis=1)`  
+     The median corrected magnitudes for W1-W2 and W2-W3 are saved in the `allwise` dataframe.
+
+These steps calculate and apply the necessary K-corrections for the W1, W2, and W3 magnitudes/colors, depending on the object's redshift and type, and store the results in the `allwise` dataframe for further analysis.
+
+### Estimating total stellar mass from corrected W1 magnitude and W1-W2 color
+
+```python
+    w1w2_sat_top = wm.clipping_dist(w1w2_kcorrected, 0.6)                           
+    w1w2_sat_complete = wm.clipping_dist(w1w2_sat_top, -0.2, greater_than=False)
+
+    allwise['W1_abs'] = np.median(w1abs, axis=1)
+    allwise['W1-W2_clipped'] = np.median(w1w2_sat_complete, axis=1)
+
+    log_sm = wm.wise_to_logsm(w1abs, w1w2_sat_complete)
+
+    allwise['prior_logSM'] = np.median(log_sm, axis=1)
+
+    log_sm_res = wm.wise_to_logsm(w1abs, w1w2_sat_complete, resolved=True)         
+
+    allwise['prior_logSMres'] = np.median(log_sm_res, axis=1)
+
+    log_sm[np.where(((allwise['ex']==b'5') | (allwise['ex']==b'4')) & (allwise['W2-W3_kcor']<w2w3_limit))[0]] = log_sm_res[np.where(((allwise['ex']==b'5') | (allwise['ex']==b'4')) & (allwise['W2-W3_kcor']<w2w3_limit))[0]]
+
+    allwise['logSM'] = np.median(log_sm, axis=1)
+    
+    low_sm = 6.5            
+    high_sm = 13                                                                    
+                                                                                    
+    log_sm_mask = (allwise['logSM']>=low_sm) & (allwise['logSM']<=high_sm)
+
+    log_sm = np.delete(log_sm, np.where(~log_sm_mask)[0], axis=0)       
+    w2w3_kcorrected = np.delete(w2w3_kcorrected, np.where(~log_sm_mask)[0], axis=0)
+    allwise = allwise[log_sm_mask]                                                     
+
+    object_condition = (allwise['NED_TYPE']==b'RadioS') | (allwise['NED_TYPE']==b'QSO')
+    color_condition_1 = (allwise['W1-W2_kcor']>0.8) & (allwise['W2-W3_kcor']<2.2)
+    color_condition_2 = (allwise['W1-W2_kcor']>wm.w1w2_treshold_qso(allwise['W2-W3_kcor'])) & (allwise['W2-W3_kcor']>=2.2) & (allwise['W2-W3_kcor']<=4.4)
+    
+    allwise_estim_cond = ~(object_condition | color_condition_1 | color_condition_2)
+    allwise_uplim_cond = object_condition | color_condition_1 | color_condition_2
+```
+
+1. **Clipping the W1-W2 Color**:
+   - `w1w2_sat_top = wm.clipping_dist(w1w2_kcorrected, 0.6)`  
+     This applies a (upper) clipping operation to the `w1w2_kcorrected` values to limit the W1-W2 color between -0.2 and 0.6 (typical for M/L ratios).
+
+   - `w1w2_sat_complete = wm.clipping_dist(w1w2_sat_top, -0.2, greater_than=False)`  
+     Further (lower) clipping is applied to ensure that values are restricted between -0.2 and 0.6.
+
+2. **Assigning Median Values**:
+   - `allwise['W1_abs'] = np.median(w1abs, axis=1)`  
+     The median value of the W1 absolute magnitudes is computed and stored in the `allwise` dataframe.
+
+   - `allwise['W1-W2_clipped'] = np.median(w1w2_sat_complete, axis=1)`  
+     Similarly, the median of the clipped W1-W2 values is computed and stored.
+
+3. **Calculating Stellar Mass (logSM)**:
+   - `log_sm = wm.wise_to_logsm(w1abs, w1w2_sat_complete)`  
+     The logarithmic stellar mass (`logSM`) is calculated using the W1 absolute magnitude (`w1abs`) and the clipped W1-W2 color (`w1w2_sat_complete`).
+
+   - `allwise['prior_logSM'] = np.median(log_sm, axis=1)`  
+     The median of the `log_sm` values is saved as the `prior_logSM` in the `allwise` dataframe.
+
+4. **Calculating Resolved Stellar Mass**:
+   - `log_sm_res = wm.wise_to_logsm(w1abs, w1w2_sat_complete, resolved=True)`  
+     A resolved version of the stellar mass (`log_sm_res`) is computed, taking into account the resolved sources.
+
+   - `allwise['prior_logSMres'] = np.median(log_sm_res, axis=1)`  
+     The median of the resolved stellar mass (`log_sm_res`) is stored as `prior_logSMres` in the `allwise` dataframe.
+
+5. **Updating Stellar Mass for Specific Conditions**:
+   - The `log_sm` values are updated for objects that meet certain conditions (like specific `ex` values and W2-W3 color conditions). This ensures that the resolved stellar mass (`log_sm_res`) is used for these objects.
+   
+   - `allwise['logSM'] = np.median(log_sm, axis=1)`  
+     The updated `logSM` is stored in the `allwise` dataframe after the changes.
+
+6. **Masking Stellar Mass**:
+   - `low_sm = 6.5`, `high_sm = 13`  
+     These are the lower and upper bounds for stellar mass (`logSM`).
+
+   - `log_sm_mask = (allwise['logSM']>=low_sm) & (allwise['logSM']<=high_sm)`  
+     A mask is created for `logSM` values within the specified range.
+
+   - `log_sm = np.delete(log_sm, np.where(~log_sm_mask)[0], axis=0)`  
+     The `log_sm` values outside the defined range are removed.
+
+   - `w2w3_kcorrected = np.delete(w2w3_kcorrected, np.where(~log_sm_mask)[0], axis=0)`  
+     The corresponding `w2w3_kcorrected` values are also deleted based on the `log_sm_mask`.
+
+   - `allwise = allwise[log_sm_mask]`  
+     The `allwise` dataframe is filtered using the mask, removing rows outside the defined stellar mass range.
+
+7. **Conditions for Specific Object Types**:
+   - `object_condition = (allwise['NED_TYPE']==b'RadioS') | (allwise['NED_TYPE']==b'QSO')`  
+     A condition is created to identify objects that are of type `RadioS` or `QSO`.
+
+   - `color_condition_1 = (allwise['W1-W2_kcor']>0.8) & (allwise['W2-W3_kcor']<2.2)`  
+     A condition for objects with `W1-W2` greater than 0.8 and `W2-W3` less than 2.2.
+
+   - `color_condition_2 = (allwise['W1-W2_kcor']>wm.w1w2_treshold_qso(allwise['W2-W3_kcor'])) & (allwise['W2-W3_kcor']>=2.2) & (allwise['W2-W3_kcor']<=4.4)`  
+     A second condition for objects with `W1-W2` above a threshold and `W2-W3` between 2.2 and 4.4.
+
+8. **Filtering Based on Conditions**:
+   - `allwise_estim_cond = ~(object_condition | color_condition_1 | color_condition_2)`  
+     This defines the condition for objects that do not meet any of the specified conditions (i.e., objects for which the K-correction will be applied).
+
+   - `allwise_uplim_cond = object_condition | color_condition_1 | color_condition_2`  
+     This defines the condition for objects that meet any of the specified conditions (objects for which upper limits will be applied).
+
+### AGN compensation
+
+```python
+    w1w2_for_agn = allwise['W1-W2_obs']
+    w1w2_for_agn[w1w2_for_agn>1.2] = 1.2
+    w1w2_for_agn[w1w2_for_agn<0.5] = 0.5
+
+    agn_frac_dirty = wm.agn_fraction(w1w2_for_agn)
+    agn_frac_ready = np.where(allwise_estim_cond, 1, agn_frac_dirty)
+
+    allwise['AGN_FRACTION'] = agn_frac_ready
+```
+
+1. **W1-W2 for AGN Calculation**:
+   - `w1w2_for_agn = allwise['W1-W2_obs']`  
+     Extracts the observed W1-W2 color from the `allwise` data frame.
+
+   - `w1w2_for_agn[w1w2_for_agn > 1.2] = 1.2`  
+     Limits the W1-W2 color to a maximum value of 1.2 to ensure that it does not exceed this threshold.
+
+   - `w1w2_for_agn[w1w2_for_agn < 0.5] = 0.5`  
+     Sets a lower bound for the W1-W2 color, ensuring that values less than 0.5 are adjusted to 0.5.
+
+2. **AGN Fraction Calculation**:
+   - `agn_frac_dirty = wm.agn_fraction(w1w2_for_agn)`  
+     Computes the AGN fraction based on the adjusted W1-W2 color using the `agn_fraction` function.
+
+3. **Final AGN Fraction**:
+   - `agn_frac_ready = np.where(allwise_estim_cond, 1, agn_frac_dirty)`  
+     If `allwise_estim_cond` is True, sets the AGN fraction to 1; otherwise, it uses the computed `agn_frac_dirty` values.
+
+4. **Storing AGN Fraction**:
+   - `allwise['AGN_FRACTION'] = agn_frac_ready`  
+     Stores the final AGN fraction in the `AGN_FRACTION` column of the `allwise` data frame.
+
+### Estimating T-type from corrected W2-W3 color
+
+```python
+    cond_change_t = (allwise_estim_cond) & ((allwise['T']==no_data) | (allwise['T']>8) | (allwise['T']<-5))     
+    w2w3_to_use = w2w3_kcorrected[np.where(cond_change_t)[0]]              
+    new_t_value = wm.w2w3_to_morph(w2w3_to_use)                
+
+    t_value_dist = wm.array_montecarlo(allwise['T'], np.zeros(len(allwise['T'])), n=mc_size)  
+    t_value_dist[cond_change_t] = new_t_value
+
+    allwise['T_USED'] = -99                                                                                                 
+    allwise['T_USED'] = np.where(allwise_estim_cond, np.median(t_value_dist, axis=1), allwise['T_USED'])
+
+    allwise['T_QUALITY'] = 0
+    allwise['T_QUALITY'] = np.where(cond_change_t, 1, allwise['T_QUALITY'])
+    allwise['T_QUALITY'] = np.where(allwise_uplim_cond, 2, allwise['T_QUALITY'])
+
+    var_names = [
+        'w1', 'w2', 'w3', 'w1abs', 'w1w2', 'w2w3',
+        'e_sources', 'l_sources', 's_sources', 'no_type_sources',
+        'w1w2_kcorrected', 'w1w2_kcors', 'w1w2_no_type', 'w1w2_sat_complete', 'w1w2_sat_top',
+        'w2w3_kcorrected', 'w2w3_kcors', 'w2w3_no_type', 'w2w3_to_use'
+    ]
+    
+    for var_name in var_names:
+        try:
+            del globals()[var_name] 
+            if verbose:
+                print(f"Deleted {var_name}")
+        except KeyError:
+            if verbose:
+                print(f"{var_name} doesn't exist, skipping")
+```
+
+1. **Condition for Changing T-Type**:
+   - `cond_change_t = (allwise_estim_cond) & ((allwise['T'] == no_data) | (allwise['T'] > 8) | (allwise['T'] < -5))`  
+     Creates a condition to identify sources where the T-type value is either missing (`no_data`), out of the valid range (>8 or < -5).
+
+2. **Selecting W2-W3 Color**:
+   - `w2w3_to_use = w2w3_kcorrected[np.where(cond_change_t)[0]]`  
+     Filters the corrected W2-W3 color using the condition `cond_change_t` to select the sources that require a new T-type.
+
+3. **Calculating New T-Value**:
+   - `new_t_value = wm.w2w3_to_morph(w2w3_to_use)`  
+     Calculates new T-type values for the selected sources using the `w2w3_to_morph` function, based on the W2-W3 color.
+
+4. **Generating Monte Carlo Distribution for T-Values**:
+   - `t_value_dist = wm.array_montecarlo(allwise['T'], np.zeros(len(allwise['T'])), n=mc_size)`  
+     Creates a Monte Carlo simulation for the existing T-values with Gaussian distributions.
+
+   - `t_value_dist[cond_change_t] = new_t_value`  
+     Replaces the T-values that require change with the newly calculated T-values.
+
+5. **Assigning New T-Values to DataFrame**:
+   - `allwise['T_USED'] = -99`  
+     Initializes the 'T_USED' column with a default value of -99.
+
+   - `allwise['T_USED'] = np.where(allwise_estim_cond, np.median(t_value_dist, axis=1), allwise['T_USED'])`  
+     Assigns the median of the Monte Carlo distribution to the `T_USED` column for sources meeting the `allwise_estim_cond` condition.
+
+6. **Assigning T-Quality**:
+   - `allwise['T_QUALITY'] = 0`  
+     Initializes the 'T_QUALITY' column with a default value of 0.
+
+   - `allwise['T_QUALITY'] = np.where(cond_change_t, 1, allwise['T_QUALITY'])`  
+     Sets the T-quality to 1 for sources that required a change in T-type.
+
+   - `allwise['T_QUALITY'] = np.where(allwise_uplim_cond, 2, allwise['T_QUALITY'])`  
+     Sets the T-quality to 2 for sources with upper-limit conditions.
+
+7. **Deleting Temporary Variables**:
+   - Loops through a list of variable names (`var_names`) and attempts to delete them from memory if they exist, printing the result:
+     - `del globals()[var_name]`  
+     - `if verbose: print(f"Deleted {var_name}")`
+     - If the variable does not exist, prints a message:  
+       - `if verbose: print(f"{var_name} doesn't exist, skipping")`
+
+### Obtaining B/T from T-type, obtaining bulge mass from B/T and total stellar mass and then MBH
+
+```python
+    allwise['BT'] = no_data
+    allwise['BT'] = np.where(allwise_uplim_cond,1, allwise['BT'])
+
+    bulge_frac = wm.morph_to_bulge_ratio(t_value_dist)                                         
+    allwise['BT'] = np.where(allwise_estim_cond, np.median(bulge_frac, axis=1), allwise['BT'])
+
+    bf_all = wm.array_montecarlo(np.ones(len(allwise)), np.zeros(len(allwise)), n=mc_size)   
+    bf_all[allwise_estim_cond] = bulge_frac[allwise_estim_cond]
+
+    log_bm = np.log10(bf_all) + log_sm                                
+    log_sm_agn_cleaned = np.log10(allwise['AGN_FRACTION'])[:,None] + log_bm
+  
+    log_mbh = wm.bulge_to_mbh(log_bm,mc=True,n=mc_size)
+    log_mbh_cleaned = wm.bulge_to_mbh(log_sm_agn_cleaned,mc=True,n=mc_size)
+
+    comp_mbh = wm.comp_mbh(log_mbh)                                   
+    comp_mbh_cleaned = wm.comp_mbh(log_mbh_cleaned)
+
+    allwise['logMBH'] = np.median(comp_mbh, axis=1)       
+    allwise['low_logMBH'], allwise['high_logMBH'] = np.percentile(comp_mbh_cleaned, [16,84], axis=1)
+
+    allwise['logMBH_AGN_Cleaned'] = np.median(comp_mbh, axis=1)         
+    allwise['low_logMBH_AGN_Cleaned'], allwise['high_logMBH_AGN_Cleaned'] = np.percentile(comp_mbh_cleaned, [16,84], axis=1)
+```
+
+### Code Explanation
+
+1. **Initializing B/T Column**:
+   - `allwise['BT'] = no_data`  
+     Initializes the 'BT' (bulge-to-total ratio) column with a default value `no_data`.
+
+   - `allwise['BT'] = np.where(allwise_uplim_cond, 1, allwise['BT'])`  
+     Sets the 'BT' value to 1 for sources that meet the `allwise_uplim_cond` condition.
+
+2. **Calculating Bulge Fractions**:
+   - `bulge_frac = wm.morph_to_bulge_ratio(t_value_dist)`  
+     Calculates bulge fractions using the `morph_to_bulge_ratio` function, based on the Monte Carlo distribution of T-values.
+
+   - `allwise['BT'] = np.where(allwise_estim_cond, np.median(bulge_frac, axis=1), allwise['BT'])`  
+     Updates the 'BT' column with the median of the bulge fractions for sources meeting the `allwise_estim_cond` condition.
+
+3. **Monte Carlo Simulation for Bulge Fractions**:
+   - `bf_all = wm.array_montecarlo(np.ones(len(allwise)), np.zeros(len(allwise)), n=mc_size)`  
+     Generates a Monte Carlo simulation for bulge ratios, assuming a uniform distribution.
+
+   - `bf_all[allwise_estim_cond] = bulge_frac[allwise_estim_cond]`  
+     Overwrites the Monte Carlo bulge ratios with the previously calculated bulge fractions for sources that meet the `allwise_estim_cond` condition.
+
+4. **Calculating Log Bulge Mass**:
+   - `log_bm = np.log10(bf_all) + log_sm`  
+     Calculates the log of the bulge mass by adding the log of the bulge fraction to the log of stellar mass (`log_sm`).
+
+5. **Calculating Log Stellar Mass for AGN**:
+   - `log_sm_agn_cleaned = np.log10(allwise['AGN_FRACTION'])[:,None] + log_bm`  
+     Calculates the log stellar mass for AGN sources, adjusting for the AGN fraction.
+
+6. **Calculating Log Black Hole Mass (MBH)**:
+   - `log_mbh = wm.bulge_to_mbh(log_bm, mc=True, n=mc_size)`  
+     Calculates the log of the black hole mass (`log_mbh`) based on the bulge mass (`log_bm`) using the `bulge_to_mbh` function.
+
+   - `log_mbh_cleaned = wm.bulge_to_mbh(log_sm_agn_cleaned, mc=True, n=mc_size)`  
+     Calculates the cleaned log black hole mass (`log_mbh_cleaned`) based on the adjusted stellar mass for AGN sources.
+
+7. **Compensating for Empirical Black Hole Mass**:
+   - `comp_mbh = wm.comp_mbh(log_mbh)`  
+     Compensates the black hole mass (`log_mbh`) using empirical corrections via the `comp_mbh` function.
+
+   - `comp_mbh_cleaned = wm.comp_mbh(log_mbh_cleaned)`  
+     Compensates the cleaned black hole mass (`log_mbh_cleaned`) using the empirical corrections.
+
+8. **Saving Results**:
+   - `allwise['logMBH'] = np.median(comp_mbh, axis=1)`  
+     Stores the median of the compensated black hole mass in the `logMBH` column.
+
+   - `allwise['low_logMBH'], allwise['high_logMBH'] = np.percentile(comp_mbh_cleaned, [16, 84], axis=1)`  
+     Stores the 16th and 84th percentiles of the compensated black hole mass in the `low_logMBH` and `high_logMBH` columns, respectively.
+
+   - `allwise['logMBH_AGN_Cleaned'] = np.median(comp_mbh, axis=1)`  
+     Stores the median of the compensated black hole mass (AGN cleaned) in the `logMBH_AGN_Cleaned` column.
+
+   - `allwise['low_logMBH_AGN_Cleaned'], allwise['high_logMBH_AGN_Cleaned'] = np.percentile(comp_mbh_cleaned, [16, 84], axis=1)`  
+     Stores the 16th and 84th percentiles of the compensated black hole mass (AGN cleaned) in the `low_logMBH_AGN_Cleaned` and `high_logMBH_AGN_Cleaned` columns, respectively.
+
+### Final steps and saving results
+
+```python
+    allwise['MBHWISEUPLIM'] = 0
+    allwise['MBHWISEUPLIM'] = np.where(allwise_uplim_cond, 1, allwise['MBHWISEUPLIM'])
+
+    allwise['MBHWISEUPLIM'] = 0
+    allwise['MBHWISEUPLIM'] = np.where(allwise_uplim_cond, 1, allwise['MBHWISEUPLIM'])
+    phot_info = [x[:-1] for x in allwise['qph']]
+    ex_info = allwise['ex']                             
+    mbh_info = allwise['MBHWISEUPLIM'].astype(str)
+    k_quality = allwise['K_QUALITY'].astype(str)
+    t_quality = allwise['T_QUALITY'].astype(str)
+
+    quality_flag = []
+    for i in np.arange(len(phot_info)):
+        str_info = phot_info[i] + ex_info[i] + mbh_info[i] + k_quality[i] + t_quality[i]
+        quality_flag.append(str_info)
+
+    allwise['QF'] = quality_flag 
+
+    mbh_non_outliers = allwise['logMBH']>=5
+    non_reject_sources = allwise['W2-W3_kcor']<=4.4
+
+    final_allwise = allwise[mbh_non_outliers & non_reject_sources]
+
+    size_after_algorithm = len(allwise)
+    to_add = size_sub_sample - size_after_algorithm
+
+    rejected += to_add
+
+    cols = ['W1-W2_obs','W2-W3_obs','logSFR','low_logSFR','high_logSFR','SFR_Alert','K_QUALITY','W1-W2_kcor_f','W2-W3_kcor_f','W1-W2_kcor','W2-W3_kcor','W1_abs','W1-W2_clipped','prior_logSM','prior_logSMres','logSM','BT','AGN_FRACTION','T_USED','T_QUALITY','logMBH','low_logMBH','high_logMBH', 'logMBH_AGN_Cleaned', 'low_logMBH_AGN_Cleaned', 'high_logMBH_AGN_Cleaned' ,'MBHWISEUPLIM','MBHWISEQUALITY','QF']
+
+    for col in cols:
+        input_sample[col] = (np.ones(len(input_sample))*no_data).astype(allwise[col].dtype)
+
+    input_sample.loc[final_allwise['INTERNAL_ID']] = final_allwise
+    
+    del allwise, bf_all, bulge_frac, log_bm, log_mbh, log_sm, comp_mbh, new_t_value, t_value_dist
+    gc.collect()
+    
+    if index==0:
+        end_time = time.time()
+        elapsed_time = end_time - start_time
+        print('Estimated total time: {} minutes'.format(np.around((elapsed_time*len(rows)/60)+3.5, decimals=1)))
+        print('Iteration from row {} to {} out of {} rows ({}%)'.format(rows[index], rows[index+1], rows[-1], np.around(((rows[index]+rows[index+1])/2)/rows[-1]*100, decimals=2)))
+
+input_sample  = input_sample[(input_sample['logMBH']!=no_data) & (input_sample['logMBH']>=5)]
+
+print('Succesfully finished!')
+print('Total rejected sources: {}'.format(rejected))
+
+if save_csv:
+    input_sample.write(directory[:-5]+'-w2m.csv')
+else:
+    input_sample.write(directory[:-5]+'-w2m.fits')
+```
+
+1. **Setting the `MBHWISEUPLIM` Column**:
+   - `allwise['MBHWISEUPLIM'] = 0`  
+     Initializes the `MBHWISEUPLIM` column to 0.
+   
+   - `allwise['MBHWISEUPLIM'] = np.where(allwise_uplim_cond, 1, allwise['MBHWISEUPLIM'])`  
+     Sets the `MBHWISEUPLIM` value to 1 for sources that meet the `allwise_uplim_cond` condition.
+
+2. **Combining Photometric, Extension, and Quality Information**:
+   - `phot_info = [x[:-1] for x in allwise['qph']]`  
+     Extracts photometric quality information from the 'qph' column.
+   
+   - `ex_info = allwise['ex']`  
+     Retrieves the extension flag (`ex`) column.
+   
+   - `mbh_info = allwise['MBHWISEUPLIM'].astype(str)`  
+     Converts the `MBHWISEUPLIM` values to strings for concatenation.
+   
+   - `k_quality = allwise['K_QUALITY'].astype(str)`  
+     Converts the `K_QUALITY` values to strings.
+   
+   - `t_quality = allwise['T_QUALITY'].astype(str)`  
+     Converts the `T_QUALITY` values to strings.
+
+3. **Creating the Quality Flag**:
+   - `quality_flag = []`  
+     Initializes an empty list to store the quality flag.
+   
+   - A loop iterates over all sources to concatenate their photometric, extension, MBHWISE, K-quality, and T-quality information:
+     ```python
+     for i in np.arange(len(phot_info)):
+         str_info = phot_info[i] + ex_info[i] + mbh_info[i] + k_quality[i] + t_quality[i]
+         quality_flag.append(str_info)
+     ```
+   
+   - `allwise['QF'] = quality_flag`  
+     Stores the concatenated quality flags in the `QF` column.
+
+4. **Filtering Non-Outliers and Non-Reject Sources**:
+   - `mbh_non_outliers = allwise['logMBH'] >= 5`  
+     Creates a mask for sources with `logMBH` values greater than or equal to 5.
+   
+   - `non_reject_sources = allwise['W2-W3_kcor'] <= 4.4`  
+     Creates a mask for sources with `W2-W3_kcor` values less than or equal to 4.4.
+
+   - `final_allwise = allwise[mbh_non_outliers & non_reject_sources]`  
+     Filters the `allwise` dataframe to keep only sources that meet both conditions.
+
+5. **Tracking the Sample Size and Rejected Sources**:
+   - `size_after_algorithm = len(allwise)`  
+     Stores the size of the `allwise` dataframe after applying the algorithm.
+   
+   - `to_add = size_sub_sample - size_after_algorithm`  
+     Calculates the number of sources to be rejected.
+
+   - `rejected += to_add`  
+     Updates the `rejected` count with the number of sources rejected.
+
+6. **Populating `input_sample` with Final Data**:
+   - The list `cols` defines the columns to be added to `input_sample`.
+   - For each column in `cols`, initializes the column in `input_sample` with `no_data` values, matching the datatype of the corresponding column in `allwise`.
+   - `input_sample.loc[final_allwise['INTERNAL_ID']] = final_allwise`  
+     Adds the filtered `final_allwise` data to `input_sample`.
+
+7. **Memory Management**:
+   - `del allwise, bf_all, bulge_frac, log_bm, log_mbh, log_sm, comp_mbh, new_t_value, t_value_dist`  
+     Deletes unnecessary variables to free up memory.
+   
+   - `gc.collect()`  
+     Forces garbage collection to release memory.
+
+8. **Printing Execution Information**:
+   - If it's the first iteration (`index == 0`), calculate and print the estimated total execution time and progress percentage.
+
+9. **Final Filtering of `input_sample`**:
+   - `input_sample = input_sample[(input_sample['logMBH'] != no_data) & (input_sample['logMBH'] >= 5)]`  
+     Filters `input_sample` to exclude sources with no `logMBH` or `logMBH` less than 5.
+
+10. **Printing Completion Message**:
+    - `print('Succesfully finished!')`  
+      Prints a success message after completing the process.
+
+    - `print('Total rejected sources: {}'.format(rejected))`  
+      Prints the total number of rejected sources.
+
+11. **Saving the Data**:
+    - If `save_csv` is `True`, the final `input_sample` is saved as a CSV file.
+    - Otherwise, the data is saved as a FITS file.
+
+---
 
 ## Internal Pipeline
