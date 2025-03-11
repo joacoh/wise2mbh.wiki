@@ -875,7 +875,7 @@ This section provides a detailed breakdown of the pipeline’s functionality, ex
 1. <a href="#pp-start">Start main algorithm</a>
 1. <a href="#pp-class">Classifying objects between Galaxies or AGN/QSO</a>
 1. <a href="#pp-sfr">Estimating SFR from obs. W3 magnitude and W2-W3 color</a>
-1. <a href="#pp-k-cor">Calculating K-corrections for W1, W2 and W3 magnitudes/colors</a>
+1. <a href="#pp-kcor">Calculating K-corrections for W1, W2 and W3 magnitudes/colors</a>
 1. <a href="#pp-star">Estimating total stellar mass from corrected W1 magnitude and W1-W2 color</a>
 1. <a href="#pp-agn">AGN compensation</a>
 1. <a href="#pp-morph">Estimating T-type from corrected W2-W3 color</a>
@@ -1015,7 +1015,7 @@ rows = np.arange(0,len(input_sample)+chunk,chunk)
     - `rows = np.arange(0, len(input_sample) + chunk, chunk)`  
       Prepares a list of row indices, dividing the data into chunks of size `chunk`.
 
-<a name='pp-main'/>
+<a name='pp-start'/>
 
 ### Start main algorithm
 
