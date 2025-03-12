@@ -1872,7 +1872,18 @@ The **internal pipeline** is designed to **overwrite** the **ETHER database**, w
 
 Not all internal scripts are included in this repository. In fact, **`internal.py`** is just one of several scripts used within the **ETHER database**. While you can modify `internal.py` to work on your system and perform the same tasks as `pipeline.py`, it will never replicate the full functionality of the internal system.
 
-### ETHER pre-cleaning process
+The content in this section is the follwing:
+
+1. <a href="#pp-clean">ETHER cleaning process</a>
+1. <a href="#pp-agncrit">Multiple AGN/QSO criteria</a>
+1. <a href="#pp-col">Fundamental difference in column handling</a>
+1. <a href="#pp-write">ETHER overwritting process</a>
+
+---
+
+<a name='pp-clean'/>
+
+### ETHER cleaning process
 
 ```python
 print('Cleaning old estimates from ETHER subsample ({})...'.format(ether_directory))
@@ -1935,6 +1946,10 @@ print('All WISE2MBH columns were cleaned!')
    - `print('All WISE2MBH columns were cleaned!')`  
      Confirms that all relevant columns have been reset.
 
+---
+
+<a name='pp-agncrit'/>
+
 ### Multiple AGN/QSO criteria
 
 While in the public version, object criteria is only this:
@@ -1965,6 +1980,10 @@ object_condition = (allwise['AGNTYPE']==3) | (allwise['AGNTYPE']==4) | (allwise[
 4. **Greater Flexibility in the Internal Version**  
    - The **internal version** is more adaptable, allowing for finer categorization based on multiple AGN types.  
    - The **public version** is simpler but may miss specific AGN subtypes that are included in the internal dataset.
+
+---
+
+<a name='pp-col'/>
 
 ### Fundamental difference in column handling
 
@@ -2016,9 +2035,11 @@ input_sample.loc[final_allwise['INTERNAL_ID']] = final_allwise
    - The **internal version** is built to work with the **ETHER database**, ensuring consistency by checking existing column structures before modifying `input_sample`.  
    - The **public version** assumes a clean dataset and initializes columns without verification, ensuring that the output is standardized for external users.
 
-### ETHER overwritting process
+---
 
-### Code Explanation
+<a name='pp-write'/>
+
+### ETHER overwritting process
 
 ```python
 input_sample  = input_sample[(input_sample['logMBH']!=no_data) & (input_sample['logMBH']>=5)]
