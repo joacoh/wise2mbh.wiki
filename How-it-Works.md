@@ -1857,3 +1857,262 @@ else:
 <a name='Internal'/>
 
 ## Internal Pipeline
+
+The **WISE2MBH internal pipeline** is more than just a private version of the public pipeline used for the **ETHER database**—it also serves as the primary testing environment. Every update and modification is first implemented in the **ETHER database** to identify potential issues in a real-world setting. This includes detecting unusual object populations, inconsistencies between runs, memory usage problems, and other unexpected behaviors.  
+
+Because of this, the **public pipeline is always slightly outdated** compared to the internal version. Only when the internal pipeline reaches a stable state—where no significant changes occur between **ETHER runs**—is it adapted and released in the repository.  
+
+
+There are several differences between the **public** and **internal** versions of the pipeline, including:  
+- The specific columns created in the output.  
+- Differences in how certain processes are executed.  
+- Variations in variable names and data structures.  
+
+The **internal pipeline** is designed to **overwrite** the **ETHER database**, while the **public pipeline** processes data from scratch to generate a sample.  
+
+Not all internal scripts are included in this repository. In fact, **`internal.py`** is just one of several scripts used within the **ETHER database**. While you can modify `internal.py` to work on your system and perform the same tasks as `pipeline.py`, it will never replicate the full functionality of the internal system.
+
+### ETHER pre-cleaning process
+
+```python
+print('Cleaning old estimates from ETHER subsample ({})...'.format(ether_directory))
+
+to_clean_id = [idx for idx, val in enumerate(ether['MBHPUB']) if val == 50]
+
+columns_to_clean_1 = ['MBH','MBHLO','MBHHI','MBHSOURCE','MBHPUB','MBHLIM','MBHQUALITY']
+columns_to_clean_2 = ['MBHWISE','MBHWISELO','MBHWISEHI','MBHWISEPUB','MBHWISESOURCE','MBHWISEUPLIM','MSTARWISE','BULGEFRACWISE','MBHWISEQUALITY']
+
+for col in columns_to_clean_1:
+    ether[col][to_clean_id] = no_data
+
+for col in columns_to_clean_2:
+    if col=='MBHWISEQUALITY':
+        ether[col] = ether[col].astype(str)
+        ether[col] = str(no_data)[:7]
+    else:
+        ether[col] = no_data
+
+print('Values in ETHER columns cleaned: {}'.format(len(to_clean_id)))
+print('All WISE2MBH columns were cleaned!')
+```
+
+1. **Printing the Cleaning Process Start Message**:  
+   - `print('Cleaning old estimates from ETHER subsample ({})...'.format(ether_directory))`  
+     Displays a message indicating that old estimates from the **ETHER subsample** are being cleaned.
+
+2. **Identifying Entries to Clean**:  
+   - `to_clean_id = [idx for idx, val in enumerate(ether['MBHPUB']) if val == 50]`  
+     Creates a list of indices where the `MBHPUB` column has a value of **50**, meaning these entries need to be cleaned.
+
+3. **Defining Columns to Clean**:  
+   - `columns_to_clean_1` contains MBH-related columns that need to be reset.  
+   - `columns_to_clean_2` includes WISE-based MBH estimates and other related data.
+
+4. **Cleaning the First Set of Columns**:  
+   - A loop iterates through `columns_to_clean_1`, setting values to `no_data` for entries marked in `to_clean_id`.  
+     ```python
+     for col in columns_to_clean_1:
+         ether[col][to_clean_id] = no_data
+     ```
+
+5. **Cleaning the Second Set of Columns**:  
+   - For each column in `columns_to_clean_2`:  
+     - If the column is `'MBHWISEQUALITY'`, it is explicitly converted to a string and assigned a truncated `no_data` value.  
+     - Otherwise, the entire column is set to `no_data`.  
+     ```python
+     for col in columns_to_clean_2:
+         if col == 'MBHWISEQUALITY':
+             ether[col] = ether[col].astype(str)
+             ether[col] = str(no_data)[:7]
+         else:
+             ether[col] = no_data
+     ```
+
+6. **Printing the Cleaning Summary**:  
+   - `print('Values in ETHER columns cleaned: {}'.format(len(to_clean_id)))`  
+     Displays the number of entries that were cleaned.
+
+   - `print('All WISE2MBH columns were cleaned!')`  
+     Confirms that all relevant columns have been reset.
+
+### Multiple AGN/QSO criteria
+
+While in the public version, object criteria is only this:
+
+```python
+object_condition = (allwise['NED_TYPE']==b'RadioS') | (allwise['NED_TYPE']==b'QSO')
+```
+
+in the internal version, it is more complex:
+
+```python
+object_condition = (allwise['AGNTYPE']==3) | (allwise['AGNTYPE']==4) | (allwise['AGNTYPE']==6) | (allwise['AGNTYPE']==7) | (allwise['AGNTYPE']==8) | (allwise['AGNTYPE']==9) | (allwise['AGNTYPE']==10) | (allwise['AGNTYPE']==22)
+
+```
+
+1. **Different Classification Criteria**  
+   - The **public version** uses the `NED_TYPE` column to define `object_condition`, specifically selecting objects labeled as `b'RadioS'` (Radio Sources) or `b'QSO'` (AGNs or Quasars).  
+   - The **internal version** relies on the `AGNTYPE` column, selecting objects with multiple AGN classifications (`3, 4, 6, 7, 8, 9, 10, 22`).
+
+2. **Broader Selection in the Internal Version**  
+   - The **public version** only includes **two** specific object types, leading to a more restrictive filtering.  
+   - The **internal version** includes **eight** different `AGNTYPE` values, which is a more detailed AGN classification system. Once again, the meaning of each value is not shown.
+
+3. **Column Source Difference**  
+   - `NED_TYPE` (public version) is a classification from the NASA/IPAC Extragalactic Database (NED), which provides broad object categorizations based on external astronomical surveys.  
+   - `AGNTYPE` (internal version) is a **custom classification scheme** used within the **ETHER database**, giving a more detailed breakdown of different AGN types.
+
+4. **Greater Flexibility in the Internal Version**  
+   - The **internal version** is more adaptable, allowing for finer categorization based on multiple AGN types.  
+   - The **public version** is simpler but may miss specific AGN subtypes that are included in the internal dataset.
+
+### Fundamental difference in column handling
+
+While in the public version, column handling is done like this:
+
+```python
+cols = ['W1-W2_obs','W2-W3_obs','logSFR','low_logSFR','high_logSFR','SFR_Alert','K_QUALITY','W1-W2_kcor_f','W2-W3_kcor_f','W1-W2_kcor','W2-W3_kcor','W1_abs','W1-W2_clipped','prior_logSM','prior_logSMres','logSM','BT','AGN_FRACTION','T_USED','T_QUALITY','logMBH','low_logMBH','high_logMBH', 'logMBH_AGN_Cleaned', 'low_logMBH_AGN_Cleaned', 'high_logMBH_AGN_Cleaned' ,'MBHWISEUPLIM','QF']
+
+for col in cols:
+    input_sample[col] = (np.ones(len(input_sample))*no_data).astype(allwise[col].dtype)
+
+input_sample.loc[final_allwise['INTERNAL_ID']] = final_allwise
+```
+
+in the internal version, it is done like this:
+
+```python
+cols = ['W1-W2_obs','W2-W3_obs','logSFR','low_logSFR','high_logSFR','SFR_Alert','K_QUALITY','W1-W2_kcor_f','W2-W3_kcor_f','W1-W2_kcor','W2-W3_kcor','W1_abs','W1-W2_clipped','prior_logSM','prior_logSMres','logSM','BT','AGN_FRACTION','T_USED','T_QUALITY','logMBH','low_logMBH','high_logMBH', 'logMBH_AGN_Cleaned', 'low_logMBH_AGN_Cleaned', 'high_logMBH_AGN_Cleaned' ,'MBHWISEUPLIM','MBHWISEQUALITY','QF']
+
+if not np.isin('K_QUALITY',input_sample.colnames):
+    for col in cols:
+        input_sample[col] = (np.ones(len(input_sample))*no_data).astype(allwise[col].dtype)
+
+input_sample.loc[final_allwise['INTERNAL_ID']] = final_allwise
+```
+
+1. **Additional Column in the Internal Version (`MBHWISEQUALITY`)**  
+   - The internal version includes the `MBHWISEQUALITY` column, which is missing from the public version.  
+   - This column likely provides a quality assessment for the `MBHWISE` estimates, adding an extra layer of information that is not available in the public dataset.
+   - The values that `MBHWISEQUALITY` can be are also shown in the code, but the true meaning and use of them is not shown.
+
+2. **Conditional Check for `K_QUALITY` in the Internal Version**  
+   - The internal version first checks if `'K_QUALITY'` exists in `input_sample` before initializing new columns:  
+     ```python
+     if not np.isin('K_QUALITY', input_sample.colnames):
+     ```  
+   - If `K_QUALITY` is missing, only then does it initialize all the columns.  
+   - This prevents unnecessary overwriting and ensures consistency with an existing dataset.  
+   - The public version does **not** perform this check, meaning it always initializes the columns, potentially overwriting existing values.
+
+3. **Column Initialization Strategy**  
+   - In the **internal version**, column initialization depends on whether `K_QUALITY` exists in `input_sample`. If it does, the columns are not reinitialized.  
+   - In the **public version**, the columns are always initialized, which might introduce redundant operations or overwrite existing data.
+
+4. **Handling of `MBHWISEQUALITY`**  
+   - The public version lacks `MBHWISEQUALITY`, meaning it does not track quality metrics for `MBHWISE`, potentially making the dataset less reliable in certain use cases.
+
+5. **Overall Purpose Difference**  
+   - The **internal version** is built to work with the **ETHER database**, ensuring consistency by checking existing column structures before modifying `input_sample`.  
+   - The **public version** assumes a clean dataset and initializes columns without verification, ensuring that the output is standardized for external users.
+
+### ETHER overwritting process
+
+### Code Explanation
+
+```python
+input_sample  = input_sample[(input_sample['logMBH']!=no_data) & (input_sample['logMBH']>=5)]
+
+print('Succesfully finished!')
+print('Total rejected sources: {}'.format(rejected))
+
+print('Overwriting ETHER subsample ({})...'.format(ether_directory))
+new_mbh_id = (input_sample['MBH']==no_data) | (input_sample['MBHPUB']==50)
+
+master_id = input_sample['SUBSAMPLE_ID'][new_mbh_id]  
+cat_id = new_mbh_id 
+
+ether['MBH'][master_id] = input_sample['logMBH'][cat_id]
+ether['MBHLO'][master_id] = input_sample['low_logMBH'][cat_id]
+ether['MBHHI'][master_id] = input_sample['high_logMBH'][cat_id]
+ether['MBHSOURCE'][master_id] = 10
+ether['MBHPUB'][master_id] = 50
+ether['MBHQUALITY'][master_id] = input_sample['MBHWISEQUALITY'][cat_id]
+ether['MBHLIM'][master_id] = input_sample['MBHWISEUPLIM'][cat_id]
+
+master_id = input_sample['SUBSAMPLE_ID']
+
+ether['MBHWISE'][master_id] = input_sample['logMBH']
+ether['MBHWISELO'][master_id] = input_sample['low_logMBH']
+ether['MBHWISEHI'][master_id] = input_sample['high_logMBH']
+ether['MBHWISE_AGNCLEANED'][master_id] = input_sample['logMBH_AGN_Cleaned']
+ether['MBHWISELO_AGNCLEANED'][master_id] = input_sample['low_logMBH_AGN_Cleaned']
+ether['MBHWISEHI_AGNCLEANED'][master_id] = input_sample['high_logMBH_AGN_Cleaned']
+ether['SFRWISE'][master_id] = input_sample['logSFR']
+ether['SFRWISELO'][master_id] = input_sample['low_logSFR']
+ether['SFRWISEHI'][master_id] = input_sample['high_logSFR']
+ether['SFRWISEALERT'][master_id] = input_sample['SFR_Alert']
+ether['MBHWISEPUB'][master_id] = 50
+ether['MBHWISESOURCE'][master_id] = 10
+ether['MBHWISEUPLIM'][master_id] = input_sample['MBHWISEUPLIM']
+ether['MSTARWISE'][master_id] = input_sample['logSM']
+ether['BULGEFRACWISE'][master_id] = input_sample['BT']
+ether['MBHWISEQUALITY'][master_id] = input_sample['QF']
+
+new_mbh = len(ether[ether['MBHPUB']==50]['MBH'])
+total_mbh = len(ether[ether['MBHWISEPUB']==50]['MBHWISE'])
+
+print('New MBH estimations from WISE: {}'.format(new_mbh))
+print('Total MBH estimations from WISE: {}'.format(total_mbh))
+
+ether.write(ether_directory, overwrite=True)
+```
+
+1. **Filter Valid MBH Estimates**:  
+   - `input_sample = input_sample[(input_sample['logMBH'] != no_data) & (input_sample['logMBH'] >= 5)]`  
+     Filters out entries where the `logMBH` value is either missing (`no_data`) or below a threshold of 5, ensuring only valid estimates are included.
+
+2. **Print Completion Message**:  
+   - `print('Succesfully finished!')`  
+     Displays a message confirming the successful completion of the filtering process.
+   - `print('Total rejected sources: {}'.format(rejected))`  
+     Prints the number of sources rejected during the filtering process.
+
+3. **Print Overwriting Message**:  
+   - `print('Overwriting ETHER subsample ({})...'.format(ether_directory))`  
+     Indicates that the process is now updating the **ETHER subsample** with new data.
+
+4. **Identify Entries for MBH Update**:  
+   - `new_mbh_id = (input_sample['MBH'] == no_data) | (input_sample['MBHPUB'] == 50)`  
+     Identifies rows where the `MBH` is missing (`no_data`) or where the `MBHPUB` value is 50, which indicates that the data is from a WISE-based estimate.
+   - `master_id = input_sample['SUBSAMPLE_ID'][new_mbh_id]`  
+     Extracts the `SUBSAMPLE_ID` of the entries that require updating.
+   - `cat_id = new_mbh_id`  
+     Stores the condition used to identify the entries to update.
+
+5. **Update ETHER-Related Columns**:  
+   - `ether['MBH'][master_id] = input_sample['logMBH'][cat_id]`  
+     Updates the `MBH` column in the ETHER database with the new logMBH values.
+   - Similarly, other ETHER-related columns such as `MBHLO`, `MBHHI`, `MBHSOURCE`, `MBHPUB`, `MBHQUALITY`, and `MBHLIM` are updated with corresponding values from the `input_sample`.
+
+6. **Update WISE-Based MBH Columns**:  
+   - The code updates columns for **WISE-based MBH estimates**, including:
+     - `MBHWISE`, `MBHWISELO`, `MBHWISEHI` (WISE-based MBH estimates).
+     - Other related columns such as `MBHWISE_AGNCLEANED`, `SFRWISE`, and `SFRWISEALERT`.
+     - Quality control columns like `MBHWISEQUALITY`.
+
+7. **Print New MBH Estimation Summary**:  
+   - `new_mbh = len(ether[ether['MBHPUB'] == 50]['MBH'])`  
+     Counts how many new **MBH estimations** were made using the WISE data (entries where `MBHPUB` equals 50).
+   - `total_mbh = len(ether[ether['MBHWISEPUB'] == 50]['MBHWISE'])`  
+     Counts how many **total WISE-based MBH estimations** exist in the ETHER database.
+   - `print('New MBH estimations from WISE: {}'.format(new_mbh))`  
+     Prints the number of new MBH estimations.
+   - `print('Total MBH estimations from WISE: {}'.format(total_mbh))`  
+     Prints the total number of WISE-based MBH estimations in the ETHER database.
+
+8. **Save the Updated ETHER Database**:  
+   - `ether.write(ether_directory, overwrite=True)`  
+     Saves the updated ETHER database, overwriting the existing file at the specified directory.
+
+---
