@@ -1127,9 +1127,13 @@ for index in range(0,len(rows)-1):
     color_condition_1 = (allwise['W1-W2_obs']>0.8) & (allwise['W2-W3_obs']<2.2)
     color_condition_2 = (allwise['W1-W2_obs']>wm.w1w2_treshold_qso(allwise['W2-W3_obs'])) & (allwise['W2-W3_obs']>=2.2) & (allwise['W2-W3_obs']<=4.4)
 
-    optimal_cond = (allwise['Z']<0.5) & ~object_condition & ~(color_condition_1 | color_condition_2)
-    suboptimal_cond = (allwise['Z']>=0.5) & (allwise['Z']<=3) & ~object_condition & ~(color_condition_1 | color_condition_2)
+    optimal_cond = (allwise['Z']<0.5) & ~(object_condition | color_condition_1 | color_condition_2)
+    suboptimal_cond = (allwise['Z']>=0.5) & (allwise['Z']<=3) & ~(object_condition | color_condition_1 | color_condition_2)
     nok_cond = (allwise['Z']>3) | object_condition | color_condition_1 | color_condition_2
+
+    optimal_sample = allwise[optimal_cond]
+    suboptimal_sample = allwise[suboptimal_cond]                                                                            #Samples for k-correcion                
+    nok_sample = allwise[nok_cond]
 ```
 
 1. **Object Type Condition**:
@@ -1146,11 +1150,11 @@ for index in range(0,len(rows)-1):
 
 4. **Optimal, Suboptimal, and NOK Conditions**:
    - **Optimal Condition**: 
-     - `optimal_cond = (allwise['Z'] < 0.5) & ~object_condition & ~(color_condition_1 | color_condition_2)`  
+     - `optimal_cond = (allwise['Z'] < 0.5) & ~(object_condition | color_condition_1 | color_condition_2)`  
        Filters objects with redshifts less than 0.5, excluding those of object types defined by `object_condition`, and excluding those that satisfy either of the color conditions.
 
    - **Suboptimal Condition**: 
-     - `suboptimal_cond = (allwise['Z'] >= 0.5) & (allwise['Z'] <= 3) & ~object_condition & ~(color_condition_1 | color_condition_2)`  
+     - `suboptimal_cond = (allwise['Z'] >= 0.5) & (allwise['Z'] <= 3) & ~(object_condition | color_condition_1 | color_condition_2)`  
        Filters objects with redshifts between 0.5 and 3, excluding those of object types defined by `object_condition`, and excluding those that satisfy either of the color conditions.
 
    - **NOK (no K-correction) Condition**: 
@@ -1733,7 +1737,7 @@ These steps calculate and apply the necessary K-corrections for the W1, W2, and 
 
     rejected += to_add
 
-    cols = ['W1-W2_obs','W2-W3_obs','logSFR','low_logSFR','high_logSFR','SFR_Alert','K_QUALITY','W1-W2_kcor_f','W2-W3_kcor_f','W1-W2_kcor','W2-W3_kcor','W1_abs','W1-W2_clipped','prior_logSM','prior_logSMres','logSM','BT','AGN_FRACTION','T_USED','T_QUALITY','logMBH','low_logMBH','high_logMBH', 'logMBH_AGN_Cleaned', 'low_logMBH_AGN_Cleaned', 'high_logMBH_AGN_Cleaned' ,'MBHWISEUPLIM','MBHWISEQUALITY','QF']
+    cols = ['W1-W2_obs','W2-W3_obs','logSFR','low_logSFR','high_logSFR','SFR_Alert','K_QUALITY','W1-W2_kcor_f','W2-W3_kcor_f','W1-W2_kcor','W2-W3_kcor','W1_abs','W1-W2_clipped','prior_logSM','prior_logSMres','logSM','BT','AGN_FRACTION','T_USED','T_QUALITY','logMBH','low_logMBH','high_logMBH', 'logMBH_AGN_Cleaned', 'low_logMBH_AGN_Cleaned', 'high_logMBH_AGN_Cleaned' ,'MBHWISEUPLIM','QF']
 
     for col in cols:
         input_sample[col] = (np.ones(len(input_sample))*no_data).astype(allwise[col].dtype)
@@ -1849,5 +1853,7 @@ else:
     - Otherwise, the data is saved as a FITS file.
 
 ---
+
+<a name='Internal'/>
 
 ## Internal Pipeline
